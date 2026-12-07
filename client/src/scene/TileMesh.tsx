@@ -1,6 +1,6 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Text, useTexture } from '@react-three/drei';
+import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BoardTileMeta } from '../data/boardTiles';
 import type { OwnershipDto } from '../types/game';
@@ -14,46 +14,30 @@ interface TileMeshProps {
   ownership?: OwnershipDto;
   ownerColor?: string;
   canBusClick: boolean;
+  stepAhead?: number; // 1..12 nếu nằm phía trước quân cờ đang tới lượt
   onSelectTile: (tileId: number) => void;
-}
-
-function LandmarkDecal({ src, hasBuilding }: { src: string; hasBuilding: boolean }) {
-  const tex = useTexture(src);
-  const configured = useMemo(() => {
-    const t = tex.clone();
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.needsUpdate = true;
-    return t;
-  }, [tex]);
-
-  return (
-    <mesh position={[0, hasBuilding ? -0.02 : 0.06, 0.004]}>
-      <planeGeometry args={[hasBuilding ? 0.52 : 0.74, hasBuilding ? 0.52 : 0.74]} />
-      <meshBasicMaterial map={configured} transparent alphaTest={0.05} />
-    </mesh>
-  );
 }
 
 function RainbowWheelDisc() {
   const colors = ['#ef4444', '#f59e0b', '#eab308', '#22c55e', '#0ea5e9', '#8b5cf6'];
   const seg = (Math.PI * 2) / colors.length;
   return (
-    <group position={[0, 0.06, 0.005]}>
+    <group position={[0, 0.16, 0.005]}>
       {colors.map((c, i) => (
         <mesh key={i} rotation={[0, 0, i * seg]}>
-          <circleGeometry args={[0.38, 12, 0, seg]} />
+          <circleGeometry args={[0.3, 12, 0, seg]} />
           <meshBasicMaterial color={c} />
         </mesh>
       ))}
       <mesh position={[0, 0, 0.002]}>
-        <circleGeometry args={[0.11, 16]} />
+        <circleGeometry args={[0.09, 14]} />
         <meshBasicMaterial color="#ffffff" />
       </mesh>
     </group>
   );
 }
 
-export function TileMesh({ tile, ownership, ownerColor, canBusClick, onSelectTile }: TileMeshProps) {
+export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, onSelectTile }: TileMeshProps) {
   const [hovered, setHovered] = useState(false);
   const tileGroupRef = useRef<THREE.Group>(null);
   const pulseRef = useRef<THREE.Mesh>(null);
@@ -63,6 +47,7 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, onSelectTil
   const [inX, inZ] = getTileInwardDir(tile.id);
   const isCorner = tile.type === 'Start' || tile.type === 'Jail' || tile.type === 'Bus' || tile.type === 'Visit';
   const isWheelTile = tile.type === 'Chance' || tile.type === 'Chest';
+  const isBuyable = tile.type === 'City' || tile.type === 'Resort';
 
   useFrame(({ clock }) => {
     const { yOffset, glow } = getTileBounceState(tile.id);
@@ -79,10 +64,10 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, onSelectTil
         mat.emissiveIntensity = 0.35 + s * 0.55;
       } else if (glow > 0.01) {
         mat.emissive.set('#fde047');
-        mat.emissiveIntensity = glow * 0.45;
+        mat.emissiveIntensity = glow * 0.55;
       } else if (hovered) {
-        mat.emissive.set('#38bdf8');
-        mat.emissiveIntensity = 0.16;
+        mat.emissive.set('#ffffff');
+        mat.emissiveIntensity = 0.22;
       } else {
         mat.emissive.set('#000000');
         mat.emissiveIntensity = 0;
@@ -90,20 +75,15 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, onSelectTil
     }
   });
 
-  // Khi ô đã có chủ -> nhuộm màu nhạt giống Business Tour!
+  // Phong cách ZingPlay (Ảnh 2): Ô địa danh tô ĐẬM màu nhóm để chữ TRẮNG IN HOA đọc cực rõ trên điện thoại!
   const tileSurfaceColor = useMemo(() => {
-    if (ownership?.mortgaged) return '#cbd5e1';
-    if (isCorner) return tile.color;
-    if (ownerColor) {
-      const c = new THREE.Color(ownerColor);
-      c.lerp(new THREE.Color('#ffffff'), 0.68);
-      return `#${c.getHexString()}`;
-    }
-    return '#fdfbf7';
-  }, [ownership?.mortgaged, isCorner, tile.color, ownerColor]);
+    if (ownership?.mortgaged) return '#64748b';
+    if (isCorner || isBuyable) return tile.color;
+    if (tile.type === 'Tax') return '#ef4444';
+    return '#f8fafc';
+  }, [ownership?.mortgaged, isCorner, isBuyable, tile.color, tile.type]);
 
-  // Giá hiển thị trên dải ngoài: nếu đã có chủ thì hiện phí tham quan hiện tại, chưa có chủ hiện giá mua
-  const stripLabel = useMemo(() => {
+  const priceLabel = useMemo(() => {
     if (tile.type === 'Tax') return '1 TỶ';
     if (!tile.buyPrice) return '';
     if (ownership && tile.fees) {
@@ -131,101 +111,97 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, onSelectTil
         document.body.style.cursor = 'default';
       }}
     >
-      {/* Khối nền ô trắng sáng bo cạnh sạch sẽ */}
-      <mesh ref={pulseRef} position={[0, 0.08, 0]} receiveShadow castShadow>
-        <boxGeometry args={[TILE_SIZE - 0.05, 0.16, TILE_SIZE - 0.05]} />
-        <meshStandardMaterial
-          color={tileSurfaceColor}
-          roughness={0.48}
-          emissive={canBusClick ? '#facc15' : hovered ? '#38bdf8' : '#000000'}
-          emissiveIntensity={canBusClick ? 0.55 : hovered ? 0.16 : 0}
-        />
+      {/* Khối ô 3D dày dặn, màu nổi bật kiểu ZingPlay */}
+      <mesh ref={pulseRef} position={[0, 0.1, 0]} receiveShadow castShadow>
+        <boxGeometry args={[TILE_SIZE - 0.06, 0.2, TILE_SIZE - 0.06]} />
+        <meshStandardMaterial color={tileSurfaceColor} roughness={0.38} metalness={0.05} />
       </mesh>
 
-      {/* Dải màu nhóm ở mép trong */}
-      {!isCorner && (
-        <mesh position={[inX * 0.56, 0.172, inZ * 0.56]} rotation={[0, rotY, 0]}>
-          <boxGeometry args={[TILE_SIZE - 0.06, 0.024, 0.2]} />
-          <meshStandardMaterial color={tile.color} roughness={0.35} />
+      {/* Viền phát sáng màu CHỦ SỞ HỮU bao quanh mép ô khi đã được mua */}
+      {ownerColor && (
+        <mesh position={[0, 0.205, 0]}>
+          <boxGeometry args={[TILE_SIZE - 0.02, 0.02, TILE_SIZE - 0.02]} />
+          <meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.45} transparent opacity={0.35} />
         </mesh>
       )}
 
-      {/* Dải GIÁ TIỀN chạy dọc mép NGOÀI từng ô (Business Tour Price Strip!) */}
-      {!isCorner && stripLabel && (
-        <mesh position={[-inX * 0.52, 0.168, -inZ * 0.52]} rotation={[0, rotY, 0]}>
-          <boxGeometry args={[TILE_SIZE - 0.06, 0.02, 0.3]} />
-          <meshStandardMaterial color={ownership ? '#fef08a' : '#f1e7d3'} roughness={0.5} />
-        </mesh>
-      )}
-
-      {/* Nội dung trên mặt ô: Biểu tượng địa danh + Tên + Giá mép ngoài */}
-      <group position={[0, 0.175, 0]} rotation={[-Math.PI / 2, 0, rotY]}>
-        {/* Ảnh biểu tượng địa danh thật */}
-        {tile.landmarkImage && (
-          <Suspense fallback={null}>
-            <LandmarkDecal src={tile.landmarkImage} hasBuilding={Boolean(ownership)} />
-          </Suspense>
-        )}
-
-        {/* Vòng quay cầu vồng cho Cơ Hội / Khí Vận */}
+      {/* Chữ TRẮNG TO ĐẬM trên mặt ô (dễ đọc trên điện thoại 6 inch!) */}
+      <group position={[0, 0.212, 0]} rotation={[-Math.PI / 2, 0, rotY]}>
         {isWheelTile && <RainbowWheelDisc />}
 
-        {/* Tên tỉnh / ô */}
         <Text
-          position={[0, isCorner ? 0.16 : -0.31, 0.01]}
-          fontSize={isCorner ? 0.17 : 0.12}
-          fontWeight={800}
-          maxWidth={1.25}
+          position={[0, isWheelTile ? -0.34 : isCorner ? 0.15 : ownership ? -0.14 : 0.14, 0.01]}
+          fontSize={isCorner ? 0.2 : isBuyable ? 0.19 : 0.17}
+          fontWeight={900}
+          maxWidth={1.24}
+          lineHeight={1.05}
           textAlign="center"
-          color={isCorner ? '#ffffff' : '#0f172a'}
+          color={isWheelTile ? '#0f172a' : '#ffffff'}
           anchorX="center"
           anchorY="middle"
-          outlineWidth={isCorner ? 0.014 : 0.008}
-          outlineColor={isCorner ? '#000000' : '#ffffff'}
+          outlineWidth={isWheelTile ? 0.012 : 0.022}
+          outlineColor={isWheelTile ? '#ffffff' : '#0f172a'}
         >
           {tile.name.toUpperCase()}
         </Text>
 
-        {/* Giá / Phí ở mép ngoài */}
-        {!isCorner && stripLabel && (
+        {!isCorner && priceLabel && (
           <Text
-            position={[0, -0.52, 0.012]}
-            fontSize={0.145}
+            position={[0, -0.45, 0.012]}
+            fontSize={0.175}
             fontWeight={900}
-            color={ownership ? '#b91c1c' : '#1e293b'}
+            color={ownership ? '#fef08a' : '#fef9c3'}
             anchorX="center"
             anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#0f172a"
           >
-            {stripLabel}
+            {priceLabel}
           </Text>
         )}
 
-        {/* Chú thích 4 ô góc */}
         {tile.id === 1 && (
-          <Text position={[0, -0.2, 0.01]} fontSize={0.13} fontWeight={800} color="#fef08a" anchorX="center" anchorY="middle">
+          <Text position={[0, -0.24, 0.01]} fontSize={0.16} fontWeight={900} color="#fef08a" outlineWidth={0.02} outlineColor="#0f172a" anchorX="center" anchorY="middle">
             +2 TỶ
           </Text>
         )}
         {tile.id === 9 && (
-          <Text position={[0, -0.2, 0.01]} fontSize={0.11} fontWeight={700} color="#fde68a" anchorX="center" anchorY="middle">
+          <Text position={[0, -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#fde68a" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
             GIỮ 2 LƯỢT
           </Text>
         )}
         {tile.id === 17 && (
-          <Text position={[0, -0.2, 0.01]} fontSize={0.11} fontWeight={700} color="#e0f2fe" anchorX="center" anchorY="middle">
-            ĐI BẤT KỲ Ô
+          <Text position={[0, -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#e0f2fe" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
+            BAY BẤT KỲ
           </Text>
         )}
       </group>
 
-      {/* Tòa nhà 4 cấp kiến trúc hoặc Đảo Resort 3D đặt sát mép trong để không đè icon địa danh */}
+      {/* SỐ BƯỚC 1..12 MÀU VÀNG ÓNG đánh dọc mép ngoài các ô phía trước nhân vật (y hệt Ảnh 2 ZingPlay!) */}
+      {stepAhead !== undefined && stepAhead >= 1 && stepAhead <= 12 && !isCorner && (
+        <group position={[-inX * 0.88, 0.24, -inZ * 0.88]} rotation={[-Math.PI / 2, 0, Math.PI / 4]}>
+          <Text
+            fontSize={0.28}
+            fontWeight={900}
+            color="#fde047"
+            outlineWidth={0.03}
+            outlineColor="#78350f"
+            anchorX="center"
+            anchorY="middle"
+          >
+            {String(stepAhead)}
+          </Text>
+        </group>
+      )}
+
+      {/* Tòa nhà 4 cấp kiến trúc hoặc Đảo Resort 3D */}
       {ownership && ownerColor && (tile.type === 'City' || tile.type === 'Resort') && (
         <BuildingMesh
           type={tile.type}
           floors={ownership.floors}
           ownerColor={ownerColor}
           mortgaged={ownership.mortgaged}
-          position={[inX * 0.5, 0.17, inZ * 0.5]}
+          position={[inX * 0.44, 0.2, inZ * 0.44]}
           rotationY={rotY}
         />
       )}

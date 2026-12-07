@@ -6,18 +6,20 @@ import type { OwnershipDto } from '../types/game';
 import { BOARD_SPAN, CENTER_SPAN } from './boardCoords';
 import { TileMesh } from './TileMesh';
 import { CornerLandmarks } from './CornerLandmarks';
+import { FestivalBackdrop } from './FestivalBackdrop';
 
 interface Board32Props {
   ownershipByTile: Record<number, OwnershipDto>;
   playerColors: Record<string, string>;
   canBusSelect: boolean;
   myPosition?: number;
+  activePlayerPosition?: number;
+  showStepNumbers: boolean;
   turnDeadlineUtc: string | null;
   onSelectTile: (tileId: number) => void;
 }
 
 function CenterVietnamEmblem() {
-  // Dùng ảnh đã cắt sạch tuyệt đối (không lòi 1 pixel chữ viền cũ)
   const texture = useTexture('/textures/center_map.png');
 
   const configured = useMemo(() => {
@@ -28,9 +30,9 @@ function CenterVietnamEmblem() {
   }, [texture]);
 
   return (
-    <mesh position={[0, 0.148, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <planeGeometry args={[CENTER_SPAN - 0.36, CENTER_SPAN - 0.36]} />
-      <meshStandardMaterial map={configured} roughness={0.6} />
+    <mesh position={[0, 0.165, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[CENTER_SPAN - 0.34, CENTER_SPAN - 0.34]} />
+      <meshStandardMaterial map={configured} roughness={0.55} />
     </mesh>
   );
 }
@@ -40,28 +42,33 @@ export function Board32({
   playerColors,
   canBusSelect,
   myPosition,
+  activePlayerPosition,
+  showStepNumbers,
   turnDeadlineUtc,
   onSelectTile,
 }: Board32Props) {
   return (
     <group>
-      {/* Đế bàn cờ trắng/xám sáng nổi khối (Business Tour style) */}
-      <mesh position={[0, -0.22, 0]} receiveShadow castShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.55, 0.44, BOARD_SPAN + 0.55]} />
-        <meshStandardMaterial color="#94a3b8" roughness={0.45} />
+      {/* Mây bồng bềnh & Đèn trời Hội An bao quanh bàn cờ */}
+      <FestivalBackdrop />
+
+      {/* Đế bàn cờ 3D dày dặn bo viền vàng đồng sang trọng trên nền đêm lễ hội */}
+      <mesh position={[0, -0.32, 0]} receiveShadow castShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.62, 0.62, BOARD_SPAN + 0.62]} />
+        <meshStandardMaterial color="#312e81" roughness={0.4} metalness={0.25} />
       </mesh>
-      <mesh position={[0, -0.02, 0]} receiveShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.35, 0.08, BOARD_SPAN + 0.35]} />
-        <meshStandardMaterial color="#e2e8f0" roughness={0.4} />
+      <mesh position={[0, 0.0, 0]} receiveShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.4, 0.08, BOARD_SPAN + 0.4]} />
+        <meshStandardMaterial color="#f59e0b" roughness={0.3} metalness={0.55} />
       </mesh>
 
-      {/* Viền cỏ xanh non tươi sáng bao quanh lòng bàn cờ */}
-      <mesh position={[0, 0.07, 0]} receiveShadow>
-        <boxGeometry args={[CENTER_SPAN + 0.04, 0.13, CENTER_SPAN + 0.04]} />
-        <meshStandardMaterial color="#a3d95c" roughness={0.72} />
+      {/* Viền vàng đồng bao lòng bàn cờ */}
+      <mesh position={[0, 0.08, 0]} receiveShadow>
+        <boxGeometry args={[CENTER_SPAN + 0.04, 0.14, CENTER_SPAN + 0.04]} />
+        <meshStandardMaterial color="#d97706" roughness={0.45} metalness={0.3} />
       </mesh>
 
-      {/* Bản đồ Việt Nam sạch đẹp ở giữa bàn (để lộ trọn vẹn ô KHÍ VẬN & CƠ HỘI, đã bỏ 2 hộp che) */}
+      {/* Bản đồ Việt Nam sạch đẹp ở giữa bàn */}
       <Suspense fallback={null}>
         <CenterVietnamEmblem />
       </Suspense>
@@ -69,11 +76,17 @@ export function Board32({
       {/* 4 Công trình góc 3D + Bảng đồng hồ đếm ngược 3D */}
       <CornerLandmarks turnDeadlineUtc={turnDeadlineUtc} />
 
-      {/* 32 Ô bàn cờ thật */}
+      {/* 32 Ô bàn cờ thật (tô màu đậm chữ trắng + số bước 1..12) */}
       {BOARD_TILES.map((tile) => {
         const own = ownershipByTile[tile.id];
         const ownerColor = own ? playerColors[own.ownerId] : undefined;
         const canBusClick = canBusSelect && tile.id !== myPosition;
+
+        let stepAhead: number | undefined;
+        if (showStepNumbers && activePlayerPosition !== undefined) {
+          const dist = (tile.id - activePlayerPosition + 32) % 32;
+          if (dist >= 1 && dist <= 12) stepAhead = dist;
+        }
 
         return (
           <TileMesh
@@ -82,6 +95,7 @@ export function Board32({
             ownership={own}
             ownerColor={ownerColor}
             canBusClick={canBusClick}
+            stepAhead={stepAhead}
             onSelectTile={onSelectTile}
           />
         );

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { gameClient } from '../services/signalrClient';
 import { voiceService } from '../services/voiceService';
 import { soundService } from '../services/soundService';
+import type { MoneyTransferAnim } from '../scene/MoneyTransferEffect';
 import type { GameEvent, GameStateDto, HouseRules } from '../types/game';
 
 export interface DrawnCardPopup {
@@ -31,7 +32,9 @@ interface GameStore {
   drawnCard: DrawnCardPopup | null;
   soundEnabled: boolean;
   bgmEnabled: boolean;
+  autoFollowCamera: boolean;
   rollSeq: number;
+  moneyTransfers: MoneyTransferAnim[];
 
   // Voice Chat state
   voiceJoined: boolean;
@@ -48,6 +51,7 @@ interface GameStore {
   dismissCard: () => void;
   toggleSound: () => void;
   toggleBgm: () => void;
+  toggleAutoFollowCamera: () => void;
   initListeners: () => void;
   tryAutoReconnect: () => Promise<void>;
   createRoom: () => Promise<void>;
@@ -78,6 +82,7 @@ function loadSession(): { roomCode: string; playerId: string; sessionId: string;
 
 let listenersBound = false;
 let emojiCounter = 1;
+let transferCounter = 1;
 
 export const useGameStore = create<GameStore>((set, get) => ({
   connected: false,
@@ -92,7 +97,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   drawnCard: null,
   soundEnabled: true,
   bgmEnabled: true,
+  autoFollowCamera: true,
   rollSeq: 0,
+  moneyTransfers: [],
 
   voiceJoined: false,
   voiceMicMuted: true,
@@ -118,6 +125,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       soundService.setBgmEnabled(next);
       return { bgmEnabled: next };
     }),
+  toggleAutoFollowCamera: () => set((s) => ({ autoFollowCamera: !s.autoFollowCamera })),
 
   initListeners: () => {
     if (listenersBound) return;
@@ -150,16 +158,54 @@ export const useGameStore = create<GameStore>((set, get) => ({
     gameClient.onConnectionChange = (connected) => set({ connected });
     gameClient.onStateUpdated = (state) => set({ gameState: state, roomCode: state.roomCode });
     gameClient.onEvents = (events) => {
+      const players = get().gameState?.players ?? [];
+      const slotOf = (pid: unknown) => players.findIndex((p) => p.id === String(pid ?? ''));
+      const spawnTransfer = (
+        fromSlot: number | 'bank',
+        toSlot: number | 'bank' | { tileId: number },
+        amountMillion: number
+      ) => {
+        const id = transferCounter++;
+        const item: MoneyTransferAnim = { id, fromSlot, toSlot, amountMillion, startedAt: performance.now() };
+        set((s) => ({ moneyTransfers: [...s.moneyTransfers, item] }));
+        window.setTimeout(() => {
+          set((s) => ({ moneyTransfers: s.moneyTransfers.filter((t) => t.id !== id) }));
+        }, 1800);
+      };
+
       for (const ev of events) {
+        const d = ev.data ?? {};
         if (ev.type === 'DiceRolled') {
           soundService.playDiceRoll();
           set((s) => ({ rollSeq: s.rollSeq + 1 }));
-        } else if (ev.type === 'PassedStart' || ev.type === 'MoneyGained') soundService.playCashGain();
-        else if (ev.type === 'PropertyBought' || ev.type === 'FloorUpgraded') soundService.playBuild();
-        else if (ev.type === 'FeePaid' || ev.type === 'TaxPaid') soundService.playCashPay();
-        else if (ev.type === 'PlayerJailed') soundService.playJail();
-        else if (ev.type === 'GameOver') soundService.playVictory();
-        else if (ev.type === 'CardDrawn' && ev.data) {
+        } else if (ev.type === 'PassedStart' || ev.type === 'MoneyGained' || ev.type === 'CollectedFromAll') {
+          soundService.playCashGain();
+          const to = slotOf(d.playerId);
+          if (to >= 0) spawnTransfer('bank', to, Number(d.amount ?? 2000));
+        } else if (ev.type === 'PropertyBought') {
+          soundService.playBuild();
+          const from = slotOf(d.playerId);
+          const tileId = Number(d.tileId ?? 0);
+          if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, Number(d.price ?? 3000));
+        } else if (ev.type === 'FloorUpgraded') {
+          soundService.playBuild();
+          const from = slotOf(d.playerId);
+          const tileId = Number(d.tileId ?? 0);
+          if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, 1000);
+        } else if (ev.type === 'FeePaid' || ev.type === 'MoneyStolen') {
+          soundService.playCashPay();
+          const from = slotOf(d.from);
+          const to = slotOf(d.to);
+          if (from >= 0 && to >= 0) spawnTransfer(from, to, Number(d.amount ?? 1000));
+        } else if (ev.type === 'TaxPaid') {
+          soundService.playCashPay();
+          const from = slotOf(d.playerId);
+          if (from >= 0) spawnTransfer(from, 'bank', Number(d.amount ?? 1000));
+        } else if (ev.type === 'PlayerJailed') {
+          soundService.playJail();
+        } else if (ev.type === 'GameOver') {
+          soundService.playVictory();
+        } else if (ev.type === 'CardDrawn' && ev.data) {
           soundService.playCard();
           const card: DrawnCardPopup = {
             deck: String(ev.data.deck ?? 'Chance'),

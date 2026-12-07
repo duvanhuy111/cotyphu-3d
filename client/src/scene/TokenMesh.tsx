@@ -7,6 +7,7 @@ import { soundService } from '../services/soundService';
 import type { PlayerDto } from '../types/game';
 import { getPawnSlotOffset, getTileWorldPos } from './boardCoords';
 import { triggerTileBounce } from './tileImpact';
+import { reportPawnLanded, reportPawnMoving } from './cameraTracker';
 
 interface TokenMeshProps {
   player: PlayerDto;
@@ -36,19 +37,17 @@ function getBubbleText(phase: string, position: number, inJail: boolean): string
   const tileName = TILE_MAP[position]?.name ?? '';
   switch (phase) {
     case 'WaitRoll':
-      return inJail ? 'Đang tìm cách thoát tù...' : 'Đến lượt tung xúc xắc!';
+      return inJail ? 'Đang thoát tù...' : 'Đổ xúc xắc!';
     case 'WaitBuy':
-      return `Đang cân nhắc mua ${tileName}...`;
+      return `Mua ${tileName}?`;
     case 'WaitUpgrade':
-      return `Có nên xây thêm tầng ${tileName}?`;
+      return `Nâng tầng ${tileName}?`;
     case 'WaitBus':
-      return 'Đang chọn điểm đến Bến xe...';
+      return 'Chọn ô bay...';
     case 'WaitCardPick':
-      return 'Đang chọn thẻ bài...';
+      return 'Đang chọn thẻ...';
     case 'PayDebt':
-      return 'Đang gom tiền trả nợ...';
-    case 'PostAction':
-      return 'Đang hoàn tất lượt...';
+      return 'Gom tiền trả nợ...';
     default:
       return null;
   }
@@ -64,9 +63,9 @@ function ChibiSprite({ imageUrl }: { imageUrl: string }) {
   }, [tex]);
 
   return (
-    <Billboard position={[0, 0.72, 0]} follow lockX={false} lockY={false} lockZ={false}>
+    <Billboard position={[0, 0.84, 0]} follow lockX={false} lockY={false} lockZ={false}>
       <mesh>
-        <planeGeometry args={[1.28, 1.28]} />
+        <planeGeometry args={[1.48, 1.48]} />
         <meshBasicMaterial map={configured} transparent alphaTest={0.08} side={THREE.DoubleSide} />
       </mesh>
     </Billboard>
@@ -82,6 +81,7 @@ export function TokenMesh({
   phase,
 }: TokenMeshProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const diamondRef = useRef<THREE.Mesh>(null);
   const currentTileRef = useRef(player.position);
   const queueRef = useRef<number[]>([]);
   const hopProgressRef = useRef(1);
@@ -97,7 +97,7 @@ export function TokenMesh({
     const [wx, , wz] = getTileWorldPos(player.position);
     const [ox, oz] = getPawnSlotOffset(slotIndex, totalOnTile);
     if (groupRef.current) {
-      groupRef.current.position.set(wx + ox, 0.18, wz + oz);
+      groupRef.current.position.set(wx + ox, 0.22, wz + oz);
     }
     currentTileRef.current = player.position;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,6 +115,12 @@ export function TokenMesh({
   useFrame(({ clock }, delta) => {
     if (!groupRef.current) return;
 
+    // Xoay viên kim cương chỉ lượt trên đầu nhân vật (kiểu Ảnh 2 ZingPlay!)
+    if (diamondRef.current) {
+      diamondRef.current.rotation.y = clock.getElapsedTime() * 2.8;
+      diamondRef.current.position.y = 1.88 + Math.sin(clock.getElapsedTime() * 4.5) * 0.08;
+    }
+
     const [ox, oz] = getPawnSlotOffset(slotIndex, totalOnTile);
 
     if (hopProgressRef.current >= 1 && queueRef.current.length > 0) {
@@ -122,38 +128,43 @@ export function TokenMesh({
       const [nx, , nz] = getTileWorldPos(nextTile);
       hopTargetTileRef.current = nextTile;
       hopStartRef.current.copy(groupRef.current.position);
-      hopEndRef.current.set(nx + ox, 0.18, nz + oz);
+      hopEndRef.current.set(nx + ox, 0.22, nz + oz);
       hopProgressRef.current = 0;
       soundService.playHop();
     }
 
     if (hopProgressRef.current < 1) {
-      const speed = isLongJumpRef.current ? 2.4 : 6.0;
+      const speed = isLongJumpRef.current ? 2.2 : 5.2;
       hopProgressRef.current = Math.min(1, hopProgressRef.current + delta * speed);
       const t = hopProgressRef.current;
 
       const x = THREE.MathUtils.lerp(hopStartRef.current.x, hopEndRef.current.x, t);
       const z = THREE.MathUtils.lerp(hopStartRef.current.z, hopEndRef.current.z, t);
-      const jumpHeight = isLongJumpRef.current ? 2.0 : 0.65;
-      const y = 0.18 + Math.sin(t * Math.PI) * jumpHeight;
+      const jumpHeight = isLongJumpRef.current ? 2.1 : 0.7;
+      const y = 0.22 + Math.sin(t * Math.PI) * jumpHeight;
 
       groupRef.current.position.set(x, y, z);
 
-      const stretch = 1 + Math.sin(t * Math.PI) * 0.2;
+      const stretch = 1 + Math.sin(t * Math.PI) * 0.22;
       const squash = 1 / Math.sqrt(stretch);
       groupRef.current.scale.set(squash, stretch, squash);
 
-      // Ngay khoảnh khắc chân nhân vật đáp xuống ô -> làm ô lún xuống rồi nảy đàn hồi!
+      // Báo vị trí trực tiếp cho Auto-Follow Camera phóng cận & bám sát nhân vật!
+      reportPawnMoving(groupRef.current.position);
+
       if (t >= 1) {
         triggerTileBounce(hopTargetTileRef.current);
+        if (queueRef.current.length === 0) {
+          reportPawnLanded(groupRef.current.position);
+        }
       }
     } else {
       const [wx, , wz] = getTileWorldPos(player.position);
       groupRef.current.position.x = THREE.MathUtils.lerp(groupRef.current.position.x, wx + ox, Math.min(1, delta * 8));
       groupRef.current.position.z = THREE.MathUtils.lerp(groupRef.current.position.z, wz + oz, Math.min(1, delta * 8));
 
-      const idleBob = isActiveTurn ? Math.abs(Math.sin(clock.getElapsedTime() * 4.2)) * 0.14 : 0;
-      groupRef.current.position.y = 0.18 + idleBob;
+      const idleBob = isActiveTurn ? Math.abs(Math.sin(clock.getElapsedTime() * 4.0)) * 0.1 : 0;
+      groupRef.current.position.y = 0.22 + idleBob;
       groupRef.current.scale.set(1, 1, 1);
     }
   });
@@ -162,54 +173,70 @@ export function TokenMesh({
 
   return (
     <group ref={groupRef}>
-      {/* Đế tròn bóng + vòng sáng màu nhân vật */}
-      <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[isActiveTurn ? 0.36 : 0.28, 20]} />
-        <meshStandardMaterial
-          color={preset.color}
-          emissive={isActiveTurn ? preset.color : '#000000'}
-          emissiveIntensity={isActiveTurn ? 0.75 : 0}
-        />
-      </mesh>
-      <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.28, 0.35, 20]} />
-        <meshBasicMaterial color="#ffffff" />
+      {/* Bóng chân mềm tối giúp nhân vật đứng cực chắc trên mặt ô */}
+      <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.38, 20]} />
+        <meshBasicMaterial color="#0f172a" transparent opacity={0.42} />
       </mesh>
 
-      {/* Nhân vật Chibi hoạt hình 2.5D dựng đứng (luôn quay mặt về camera) */}
+      {/* Vòng đế phát sáng màu nhân vật */}
+      <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.28, isActiveTurn ? 0.42 : 0.35, 24]} />
+        <meshStandardMaterial
+          color={preset.color}
+          emissive={preset.color}
+          emissiveIntensity={isActiveTurn ? 1.1 : 0.35}
+        />
+      </mesh>
+
+      {/* Nhân vật Chibi 3D Glossy dựng đứng quay mặt về camera */}
       <Suspense fallback={null}>
         <ChibiSprite imageUrl={preset.image} />
       </Suspense>
 
-      {/* Song sắt mini chụp quanh nhân vật khi đang ở trong tù (Ô 09) */}
+      {/* Kim cương 3D xoay trên đỉnh đầu người đang tới lượt (y hệt Ảnh 2 ZingPlay!) */}
+      {isActiveTurn && (
+        <mesh ref={diamondRef} position={[0, 1.88, 0]} castShadow>
+          <octahedronGeometry args={[0.2, 0]} />
+          <meshStandardMaterial
+            color="#38bdf8"
+            emissive="#0ea5e9"
+            emissiveIntensity={0.8}
+            metalness={0.4}
+            roughness={0.15}
+          />
+        </mesh>
+      )}
+
+      {/* Song sắt mini chụp quanh nhân vật khi vào tù */}
       {player.inJail && (
-        <group position={[0, 0.55, 0]}>
+        <group position={[0, 0.62, 0]}>
           {[0, 1, 2, 3].map((i) => {
             const angle = (i * Math.PI) / 2 + Math.PI / 4;
             return (
-              <mesh key={i} position={[Math.cos(angle) * 0.34, 0, Math.sin(angle) * 0.34]}>
-                <cylinderGeometry args={[0.02, 0.02, 1.05, 6]} />
-                <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.25} />
+              <mesh key={i} position={[Math.cos(angle) * 0.36, 0, Math.sin(angle) * 0.36]}>
+                <cylinderGeometry args={[0.022, 0.022, 1.18, 6]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
               </mesh>
             );
           })}
         </group>
       )}
 
-      {/* Bong bóng thoại trắng kiểu Business Tour trên đầu nhân vật đang tới lượt */}
+      {/* Bong bóng thoại nhỏ gọn không che các ô khác */}
       {bubbleText && (
-        <Html position={[0, 1.72, 0]} center style={{ pointerEvents: 'none' }}>
-          <div className="relative bg-white text-slate-800 px-3 py-1.5 rounded-2xl shadow-xl border border-slate-200 text-[11px] font-bold whitespace-nowrap">
+        <Html position={[0, 2.25, 0]} center style={{ pointerEvents: 'none' }}>
+          <div className="relative bg-white/95 text-slate-900 px-2 py-0.5 rounded-xl shadow-lg border border-sky-200 text-[10px] font-black whitespace-nowrap">
             {bubbleText}
-            <div className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 bg-white border-r border-b border-slate-200 rotate-45" />
+            <div className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-2 h-2 bg-white border-r border-b border-sky-200 rotate-45" />
           </div>
         </Html>
       )}
 
-      {/* Khiên bảo vệ nếu có */}
+      {/* Khiên bảo vệ */}
       {player.feeShields > 0 && (
-        <Html position={[0.48, 1.05, 0]} center style={{ pointerEvents: 'none' }}>
-          <div className="bg-amber-400 text-slate-950 rounded-full w-6 h-6 flex items-center justify-center text-xs shadow-lg border-2 border-white">
+        <Html position={[0.52, 1.1, 0]} center style={{ pointerEvents: 'none' }}>
+          <div className="bg-amber-400 text-slate-950 rounded-full w-5 h-5 flex items-center justify-center text-[10px] shadow-lg border border-white">
             🛡️
           </div>
         </Html>
