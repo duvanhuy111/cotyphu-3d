@@ -166,6 +166,65 @@ public sealed class RoomManager
         }
     }
 
+    public async Task<(string? RoomCode, string? PlayerId, RoomSession? Room)> LeaveRoomAsync(string connectionId)
+    {
+        if (!_connections.TryRemove(connectionId, out var map))
+            return (null, null, null);
+
+        var room = GetRoom(map.RoomCode);
+        if (room is null)
+            return (null, null, null);
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            room.VoicePlayerIds.Remove(map.PlayerId);
+            room.PlayerToConnection.Remove(map.PlayerId);
+
+            var sessKeys = room.SessionToPlayer
+                .Where(kv => kv.Value == map.PlayerId)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var k in sessKeys) room.SessionToPlayer.Remove(k);
+
+            if (room.State.Phase == TurnPhase.Lobby)
+            {
+                room.State.Players.RemoveAll(p => p.Id == map.PlayerId);
+                if (room.State.Players.Count == 0)
+                {
+                    _rooms.TryRemove(map.RoomCode, out _);
+                    return (map.RoomCode, map.PlayerId, null);
+                }
+                if (room.State.HostPlayerId == map.PlayerId)
+                    room.State.HostPlayerId = room.State.Players[0].Id;
+
+                room.State.Version++;
+            }
+            else if (room.State.Phase != TurnPhase.GameOver)
+            {
+                var player = room.State.Players.FirstOrDefault(p => p.Id == map.PlayerId);
+                if (player is not null && !player.IsBankrupt)
+                {
+                    player.IsConnected = false;
+                    // Nếu đang giữa ván thì xử lý phá sản để trả đất về ngân hàng và nhường lượt không bị treo phòng
+                    _engine.DeclareBankruptcy(room.State, map.PlayerId);
+                }
+                if (room.State.HostPlayerId == map.PlayerId)
+                {
+                    var nextHost = room.State.Players.FirstOrDefault(p => !p.IsBankrupt && p.Id != map.PlayerId)
+                                   ?? room.State.Players.FirstOrDefault(p => p.Id != map.PlayerId);
+                    if (nextHost is not null) room.State.HostPlayerId = nextHost.Id;
+                }
+            }
+
+            return (map.RoomCode, map.PlayerId, room);
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+    }
+
     private string GenerateRoomCode()
     {
         for (var i = 0; i < 50; i++)

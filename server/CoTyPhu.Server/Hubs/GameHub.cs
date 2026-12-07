@@ -89,9 +89,31 @@ public sealed class GameHub : Hub
             if (state.HostPlayerId != playerId)
                 return GameActionResult.Fail("Chỉ chủ phòng mới có thể tạo ván mới.");
             state.Phase = TurnPhase.Lobby;
+            state.PendingDebt = null;
+            state.PendingCardPick = null;
+            state.PendingTrade = null;
+            state.WinnerPlayerId = null;
             state.Version++;
-            return GameActionResult.Ok(new GameEvent("ReturnedToLobby", "Quay lại phòng chờ để chơi ván mới!"));
+            return GameActionResult.Ok(new GameEvent("ReturnedToLobby", "Chủ phòng đã đưa cả nhóm về Phòng chờ để chơi ván mới!"));
         });
+
+    public async Task LeaveRoom()
+    {
+        var (roomCode, playerId, room) = await _rooms.LeaveRoomAsync(Context.ConnectionId);
+        if (roomCode is null) return;
+
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomCode);
+
+        if (playerId is not null)
+        {
+            await Clients.Group(roomCode).SendAsync("VoicePeerLeft", playerId);
+        }
+
+        if (room is not null)
+        {
+            await Clients.Group(roomCode).SendAsync("GameStateUpdated", GameStateDto.FromState(room.State));
+        }
+    }
 
     public Task RollDice() =>
         ExecuteInRoomAsync((state, playerId) => _rooms.Engine.RollDice(state, playerId));

@@ -258,8 +258,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   leaveLocal: () => {
     void voiceService.leave();
+    void gameClient.invoke('LeaveRoom').catch(() => {});
     sessionStorage.removeItem(SS_KEY);
-    set({ roomCode: null, playerId: null, sessionId: null, gameState: null, eventLog: [] });
+    set({ roomCode: null, playerId: null, sessionId: null, gameState: null, eventLog: [], drawnCard: null });
   },
 
   action: async (method, ...args) => {

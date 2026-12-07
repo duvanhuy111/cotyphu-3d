@@ -162,6 +162,7 @@ export default function App() {
   const [showAssets, setShowAssets] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [showEmojiTray, setShowEmojiTray] = useState(false);
+  const [showExitMenu, setShowExitMenu] = useState(false);
   const [inspectedTileId, setInspectedTileId] = useState<number | null>(null);
   const [resetCamCount, setResetCamCount] = useState(0);
   const [showIosTip, setShowIosTip] = useState(() => {
@@ -625,7 +626,62 @@ export default function App() {
         >
           {soundEnabled ? '🔔' : '🔕'}
         </button>
+
+        {/* Menu Thoát / Chơi lại */}
+        <button
+          onClick={() => setShowExitMenu(true)}
+          title="Thoát phòng / Chơi lại ván mới"
+          className="w-11 h-11 rounded-full bg-red-500 hover:bg-red-600 text-white shadow-lg border-2 border-white flex items-center justify-center text-base cursor-pointer transition hover:scale-105"
+        >
+          🚪
+        </button>
       </div>
+
+      {/* POPUP THOÁT PHÒNG / CHƠI LẠI TỪ ĐẦU */}
+      {showExitMenu && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setShowExitMenu(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-4 border-white space-y-3 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-black text-slate-900">Tùy chọn ván chơi</h3>
+            <p className="text-xs text-slate-500">
+              Bạn muốn rời khỏi phòng hay bắt đầu lại ván mới?
+            </p>
+            <div className="space-y-2 pt-1">
+              {isHost && (
+                <button
+                  onClick={() => {
+                    setShowExitMenu(false);
+                    void action('PlayAgain');
+                  }}
+                  className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-black py-2.5 rounded-xl text-sm cursor-pointer shadow"
+                >
+                  🔄 Chơi lại từ đầu (Về Phòng chờ)
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setShowExitMenu(false);
+                  leaveLocal();
+                }}
+                className="w-full bg-red-500 hover:bg-red-600 text-white font-black py-2.5 rounded-xl text-sm cursor-pointer shadow"
+              >
+                🚪 Rời phòng về Sảnh chính
+              </button>
+              <button
+                onClick={() => setShowExitMenu(false)}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+              >
+                Tiếp tục chơi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* HIỆU ỨNG XÒE THẺ BÀI CƠ HỘI / KHÍ VẬN → CHỌN → THU GỌN & LẬT 3D */}
       <CardFanModal
