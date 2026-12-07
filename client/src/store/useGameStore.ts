@@ -270,7 +270,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
             spokenMood = 'lucky';
           }
         } else if (ev.type === 'PassedStart') {
-          addSfx(30, 'money', 'all', sharedPick(ev.message));
           const to = slotOf(d.playerId);
           const amt = Number(d.amount ?? 2000);
           if (to >= 0) spawnTransfer('bank', to, amt);

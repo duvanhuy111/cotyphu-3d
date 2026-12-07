@@ -9,7 +9,7 @@ const SFX_DIRS: Record<SfxKind, { dir: string; count: number }> = {
   win: { dir: 'thang', count: 6 },
   lose: { dir: 'thua', count: 7 },
   jail: { dir: 'vo_tu', count: 4 },
-  money: { dir: 'tien', count: 6 },
+  money: { dir: 'tien', count: 5 },
   visit: { dir: 'tham_tu', count: 2 },
   lucky: { dir: 'hen', count: 2 },
   unlucky: { dir: 'xui', count: 2 },
