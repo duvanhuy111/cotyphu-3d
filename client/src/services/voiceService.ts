@@ -2,16 +2,16 @@ import { gameClient } from './signalrClient';
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   // STUN miễn phí (nối trực tiếp nhanh khi cùng mạng / NAT mở)
+  { urls: 'stun:stun.relay.metered.ca:80' },
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
-  // TURN miễn phí dự phòng (xuyên 4G/5G & Wi-Fi khác mạng)
+  // TURN Metered Global (xuyên 4G/5G & Wi-Fi khác mạng ở Việt Nam)
   {
     urls: [
-      'turn:openrelay.metered.ca:80',
-      'turn:openrelay.metered.ca:443',
-      'turn:openrelay.metered.ca:443?transport=tcp',
-      'turns:openrelay.metered.ca:443?transport=tcp',
+      'turn:global.relay.metered.ca:80',
+      'turn:global.relay.metered.ca:80?transport=tcp',
+      'turn:global.relay.metered.ca:443',
+      'turns:global.relay.metered.ca:443?transport=tcp',
     ],
     username: import.meta.env.VITE_TURN_USER ?? 'openrelayproject',
     credential: import.meta.env.VITE_TURN_PASS ?? 'openrelayproject',
