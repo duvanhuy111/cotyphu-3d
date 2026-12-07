@@ -2,10 +2,23 @@ import { gameClient } from './signalrClient';
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
+    // STUN miễn phí (nối trực tiếp nhanh khi cùng mạng / NAT mở)
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
+    // TURN miễn phí (xuyên 4G/5G & Wi-Fi khác mạng ở Việt Nam)
+    {
+      urls: [
+        'turn:openrelay.metered.ca:80',
+        'turn:openrelay.metered.ca:443',
+        'turn:openrelay.metered.ca:443?transport=tcp',
+        'turns:openrelay.metered.ca:443?transport=tcp',
+      ],
+      username: import.meta.env.VITE_TURN_USER ?? 'openrelayproject',
+      credential: import.meta.env.VITE_TURN_PASS ?? 'openrelayproject',
+    },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 interface PeerEntry {
@@ -14,6 +27,7 @@ interface PeerEntry {
   pendingIce: RTCIceCandidateInit[];
   analyser?: AnalyserNode;
   mutedByMe: boolean;
+  connected: boolean;
 }
 
 class VoiceChatService {
@@ -26,6 +40,7 @@ class VoiceChatService {
   private micMuted = false;
   private deafened = false;
   private meterTimer: number | null = null;
+  private unlockBound = false;
 
   public onSpeakingChange?: (speakingIds: Record<string, boolean>) => void;
   public onVoiceStateChange?: (state: {
@@ -34,16 +49,15 @@ class VoiceChatService {
     deafened: boolean;
     hasMicPermission: boolean;
     peerIds: string[];
+    connectedPeerIds: string[];
     mutedPeers: Record<string, boolean>;
   }) => void;
   public onWarning?: (msg: string) => void;
 
   bindSignaling() {
-    gameClient.onVoicePeerJoined = (peerId) => {
+    gameClient.onVoicePeerJoined = () => {
       if (!this.joined) return;
-      // Người mới vào sẽ gửi offer tới mình, ta chỉ cần cập nhật danh sách peer
       this.emitState();
-      void peerId;
     };
 
     gameClient.onVoicePeerLeft = (peerId) => {
@@ -55,6 +69,25 @@ class VoiceChatService {
       if (!this.joined) return;
       void this.handleSignal(fromPlayerId, signalType, payloadJson);
     };
+
+    // Tự động mở khóa phát tiếng cho tất cả thẻ <audio> trên iPhone Safari / Android Chrome sau mỗi cú chạm
+    if (!this.unlockBound) {
+      this.unlockBound = true;
+      window.addEventListener(
+        'pointerdown',
+        () => {
+          if (this.audioCtx?.state === 'suspended') {
+            void this.audioCtx.resume();
+          }
+          for (const entry of this.peers.values()) {
+            if (entry.audioEl.srcObject && entry.audioEl.paused) {
+              void entry.audioEl.play().catch(() => {});
+            }
+          }
+        },
+        { passive: true }
+      );
+    }
   }
 
   async join(myPlayerId: string): Promise<boolean> {
@@ -175,7 +208,9 @@ class VoiceChatService {
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
+    audioEl.volume = 1.0;
     audioEl.setAttribute('playsinline', 'true');
+    audioEl.setAttribute('webkit-playsinline', 'true');
     audioEl.muted = this.deafened;
     audioEl.style.display = 'none';
     document.body.appendChild(audioEl);
@@ -185,12 +220,12 @@ class VoiceChatService {
       audioEl,
       pendingIce: [],
       mutedByMe: false,
+      connected: false,
     };
 
     if (this.localStream) {
       this.localStream.getTracks().forEach((track) => pc.addTrack(track, this.localStream!));
     } else {
-      // Chế độ chỉ nghe vẫn nhận được audio track từ đối phương
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
 
@@ -201,18 +236,31 @@ class VoiceChatService {
     };
 
     pc.ontrack = (ev) => {
-      const [remoteStream] = ev.streams;
-      if (remoteStream) {
-        audioEl.srcObject = remoteStream;
-        void audioEl.play().catch(() => {
-          // Safari có thể yêu cầu chạm lần nữa nếu bị chặn autoplay
-        });
-        entry.analyser = this.createAnalyser(remoteStream);
+      // Hỗ trợ cả trình duyệt không đính kèm ev.streams[0]
+      const remoteStream = ev.streams?.[0] ?? new MediaStream([ev.track]);
+      audioEl.srcObject = remoteStream;
+      audioEl.muted = this.deafened || entry.mutedByMe;
+      void audioEl.play().catch(() => {
+        this.onWarning?.('Chạm nhẹ vào màn hình 1 lần để bật loa nghe bạn bè nói nhé!');
+      });
+      entry.analyser = this.createAnalyser(remoteStream);
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      const st = pc.iceConnectionState;
+      entry.connected = st === 'connected' || st === 'completed';
+      this.emitState();
+      if (st === 'failed') {
+        // Thử khởi động lại ICE 1 lần để bám qua TURN relay
+        pc.restartIce();
       }
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'connected') {
+        entry.connected = true;
+        this.emitState();
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
         this.closePeer(peerId);
         this.emitState();
       }
@@ -235,17 +283,23 @@ class VoiceChatService {
     const payload = JSON.parse(payloadJson);
 
     if (signalType === 'offer') {
+      // Xử lý nếu 2 máy cùng gửi offer 1 lúc (tránh glare)
+      if (entry.pc.signalingState !== 'stable') {
+        await entry.pc.setLocalDescription({ type: 'rollback' });
+      }
       await entry.pc.setRemoteDescription(new RTCSessionDescription(payload));
       await this.flushPendingIce(entry);
       const answer = await entry.pc.createAnswer();
       await entry.pc.setLocalDescription(answer);
       await gameClient.sendVoiceSignal(fromPlayerId, 'answer', JSON.stringify(answer));
     } else if (signalType === 'answer') {
-      await entry.pc.setRemoteDescription(new RTCSessionDescription(payload));
-      await this.flushPendingIce(entry);
+      if (entry.pc.signalingState === 'have-local-offer') {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(payload));
+        await this.flushPendingIce(entry);
+      }
     } else if (signalType === 'ice') {
       if (entry.pc.remoteDescription) {
-        await entry.pc.addIceCandidate(new RTCIceCandidate(payload));
+        await entry.pc.addIceCandidate(new RTCIceCandidate(payload)).catch(() => {});
       } else {
         entry.pendingIce.push(payload);
       }
@@ -255,7 +309,7 @@ class VoiceChatService {
   private async flushPendingIce(entry: PeerEntry) {
     while (entry.pendingIce.length > 0) {
       const cand = entry.pendingIce.shift()!;
-      await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+      await entry.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
     }
   }
 
@@ -312,8 +366,10 @@ class VoiceChatService {
 
   private emitState() {
     const mutedPeers: Record<string, boolean> = {};
+    const connectedPeerIds: string[] = [];
     for (const [id, entry] of this.peers.entries()) {
       mutedPeers[id] = entry.mutedByMe;
+      if (entry.connected) connectedPeerIds.push(id);
     }
     this.onVoiceStateChange?.({
       joined: this.joined,
@@ -321,6 +377,7 @@ class VoiceChatService {
       deafened: this.deafened,
       hasMicPermission: this.localStream !== null,
       peerIds: Array.from(this.peers.keys()),
+      connectedPeerIds,
       mutedPeers,
     });
   }
