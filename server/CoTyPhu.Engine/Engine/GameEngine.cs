@@ -670,20 +670,6 @@ public sealed class GameEngine
             new() { ["tradeId"] = offer.Id }));
     }
 
-    /// <summary>
-    /// Người chơi còn việc phải tự quyết trước khi qua lượt (đang có đất cầm cố và đủ tiền chuộc)?
-    /// Có thì server KHÔNG tự qua lượt mà chờ họ bấm QUA LƯỢT (hết giờ lượt mới tự qua).
-    /// </summary>
-    public static bool HasPendingDecision(GameRoomState state)
-    {
-        if (state.Phase != TurnPhase.PostAction) return false;
-        var p = state.CurrentPlayer;
-        if (p.IsBankrupt || !p.IsConnected) return false;
-        return state.Ownerships.Values.Any(o =>
-            o.OwnerId == p.Id && o.Mortgaged &&
-            p.MoneyMillion >= (int)Math.Ceiling(BoardConfig.GetTile(o.TileId).MortgageValueMillion * 1.1));
-    }
-
     public GameActionResult EndTurn(GameRoomState state, string playerId)
     {
         if (state.Phase != TurnPhase.PostAction)

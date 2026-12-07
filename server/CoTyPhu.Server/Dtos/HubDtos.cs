@@ -1,4 +1,3 @@
-using CoTyPhu.Engine.Engine;
 using CoTyPhu.Engine.Models;
 
 namespace CoTyPhu.Server.Dtos;
@@ -46,8 +45,7 @@ public sealed record GameStateDto(
     TradeOffer? PendingTrade,
     string? WinnerPlayerId,
     DateTime? TurnDeadlineUtc,
-    Dictionary<string, int[]> OrderDice,
-    bool AwaitingManualEnd
+    Dictionary<string, int[]> OrderDice
 )
 {
     public static GameStateDto FromState(GameRoomState s) => new(
@@ -72,8 +70,7 @@ public sealed record GameStateDto(
         s.PendingTrade,
         s.WinnerPlayerId,
         s.TurnDeadlineUtc,
-        new Dictionary<string, int[]>(s.OrderDice),
-        GameEngine.HasPendingDecision(s)
+        new Dictionary<string, int[]>(s.OrderDice)
     );
 }
 

@@ -77,8 +77,6 @@ export interface GameStateDto {
   turnDeadlineUtc: string | null;
   /** Tung xúc xắc chọn người đi trước: playerId -> [d1, d2] */
   orderDice?: Record<string, number[]>;
-  /** Người chơi còn việc phải tự quyết (vd chuộc đất) nên server KHÔNG tự qua lượt */
-  awaitingManualEnd?: boolean;
 }
 
 export interface GameEvent {

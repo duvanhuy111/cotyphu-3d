@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace CoTyPhu.Server.Services;
 
 /// <summary>
-/// Chạy mỗi 0,1 giây (để tự qua lượt kịp ~0,5s):
+/// Chạy mỗi 1 giây:
 ///  - Phòng chờ: ai mất kết nối quá <see cref="LobbyDisconnectGrace"/> thì tự out.
 ///  - Đang chơi: người tới lượt mà MẤT KẾT NỐI -> máy tự chơi thay (mỗi bước cách nhau ~1.5s).
 ///  - Hết giờ lượt (45s) -> tự thực hiện bước mặc định.
@@ -19,8 +19,6 @@ public sealed class TurnTimerService : BackgroundService
 {
     private static readonly TimeSpan LobbyDisconnectGrace = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AutoPlayStep = TimeSpan.FromSeconds(1.5);
-    /// <summary>Xong hành động trong lượt thì chờ ngần này (cho quân cờ đi xong, xem kết quả) rồi tự qua lượt.</summary>
-    private static readonly TimeSpan AutoEndTurnDelay = TimeSpan.FromSeconds(0.5);
     /// <summary>Máy chơi thay luôn giữ lại ít nhất ngần này tiền mặt (triệu) khi mua / xây.</summary>
     private const int AutoPlayCashReserve = 2000;
 
@@ -35,7 +33,7 @@ public sealed class TurnTimerService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -95,28 +93,6 @@ public sealed class TurnTimerService : BackgroundService
                             {
                                 room.LastAutoActionUtc = now;
                                 eventsToBroadcast = evs;
-                                stateToBroadcast = GameStateDto.FromState(s);
-                            }
-                        }
-                    }
-                    // 3. Tự qua lượt: hành động trong lượt đã xong (PostAction) thì chờ chút cho mọi người
-                    //    xem kết quả rồi chuyển sang người tiếp theo (hoặc được tung tiếp nếu đổ đôi)
-                    else if (s.Phase == TurnPhase.PostAction && !GameEngine.HasPendingDecision(s) &&
-                             (room.PostActionVersion != s.Version || now - room.PostActionSinceUtc >= AutoEndTurnDelay))
-                    {
-                        if (room.PostActionVersion != s.Version)
-                        {
-                            room.PostActionVersion = s.Version;
-                            room.PostActionSinceUtc = now;
-                        }
-                        else
-                        {
-                            var res = _rooms.Engine.EndTurn(s, s.CurrentPlayer.Id);
-                            if (res.Success)
-                            {
-                                room.LastAutoActionUtc = now;
-                                s.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(s.Rules.TurnTimeoutSeconds);
-                                eventsToBroadcast = [.. res.Events];
                                 stateToBroadcast = GameStateDto.FromState(s);
                             }
                         }

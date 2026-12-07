@@ -1127,29 +1127,13 @@ export default function App() {
               </div>
             )}
 
-            {/* Còn việc phải tự quyết (vd chuộc đất cầm cố): chờ người chơi bấm QUA LƯỢT */}
-            {gameState.phase === 'PostAction' && gameState.awaitingManualEnd && (
-              <>
-                <button
-                  onClick={() => setShowAssets(true)}
-                  className="pointer-events-auto bg-emerald-500 text-slate-950 font-black py-2.5 px-4 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-[13px] sm:text-sm"
-                >
-                  🏠 Chuộc đất
-                </button>
-                <button
-                  onClick={() => void action('EndTurn')}
-                  className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-5 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-[13px] sm:text-sm"
-                >
-                  {gameState.canRollAgain ? '🎲 TUNG TIẾP' : 'QUA LƯỢT ➔'}
-                </button>
-              </>
-            )}
-
-            {/* Xong hành động: server tự chuyển lượt sau vài giây */}
-            {gameState.phase === 'PostAction' && !gameState.awaitingManualEnd && (
-              <div className="bg-slate-950/75 backdrop-blur border border-white/15 px-4 py-2 rounded-full shadow text-[13px] sm:text-sm font-bold text-slate-200">
-                {gameState.canRollAgain ? '🎲 Đổ đôi! Sắp được tung tiếp…' : '⏳ Đang chuyển lượt…'}
-              </div>
+            {gameState.phase === 'PostAction' && (
+              <button
+                onClick={() => void action('EndTurn')}
+                className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-6 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-sm sm:text-base"
+              >
+                {gameState.canRollAgain ? '🎲 TUNG TIẾP (ĐÔI!)' : 'QUA LƯỢT ➔'}
+              </button>
             )}
           </>
         ) : (

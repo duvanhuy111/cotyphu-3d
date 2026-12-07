@@ -44,27 +44,6 @@ public sealed class GameEngineRulesTests
     }
 
     [Fact]
-    public void HasPendingDecision_OnlyWhenCanRedeemMortgagedProperty()
-    {
-        var (state, _) = CreateStartedGame(2);
-        state.Phase = TurnPhase.PostAction;
-        var p = state.CurrentPlayer;
-        p.IsConnected = true;
-        Assert.False(GameEngine.HasPendingDecision(state)); // không có đất cầm cố -> tự qua lượt
-
-        state.Ownerships[2] = new OwnershipState { TileId = 2, OwnerId = p.Id, Floors = 1, Mortgaged = true };
-        p.MoneyMillion = 10_000;
-        Assert.True(GameEngine.HasPendingDecision(state)); // có đất cầm cố, đủ tiền chuộc -> chờ bấm
-
-        p.MoneyMillion = 0;
-        Assert.False(GameEngine.HasPendingDecision(state)); // không đủ tiền chuộc -> tự qua lượt
-
-        p.MoneyMillion = 10_000;
-        p.IsConnected = false;
-        Assert.False(GameEngine.HasPendingDecision(state)); // offline -> máy tự qua lượt
-    }
-
-    [Fact]
     public void OrderRoll_HighestTotalGoesFirst()
     {
         var (state, engine) = CreateOrderRollGame(3);
