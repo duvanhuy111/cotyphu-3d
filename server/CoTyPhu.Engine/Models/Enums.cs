@@ -16,6 +16,8 @@ public enum TileType
 public enum TurnPhase
 {
     Lobby,
+    /// <summary>Đầu ván: mọi người tung xúc xắc, ai cao nhất đi trước.</summary>
+    OrderRoll,
     WaitRoll,
     Moving,
     ResolveTile,

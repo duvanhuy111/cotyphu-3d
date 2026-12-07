@@ -13,6 +13,9 @@ public sealed class RoomSession
     public HashSet<string> VoicePlayerIds { get; } = new(); // danh sách player đang bật voice trong phòng
     public Dictionary<string, DateTime> DisconnectedAtUtc { get; } = new(); // playerId -> thời điểm mất kết nối
     public DateTime LastAutoActionUtc { get; set; } = DateTime.MinValue; // nhịp máy tự chơi thay người offline
+    // Tự chuyển lượt: ghi lại lúc thấy ván vào bước PostAction (theo Version) để chờ vài giây rồi qua lượt
+    public int PostActionVersion { get; set; } = -1;
+    public DateTime PostActionSinceUtc { get; set; } = DateTime.MinValue;
     public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
 }
 

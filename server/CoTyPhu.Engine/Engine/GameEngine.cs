@@ -13,7 +13,11 @@ public sealed class GameEngine
         _rng = rng ?? Random.Shared;
     }
 
-    public GameActionResult StartGame(GameRoomState state)
+    /// <param name="rollForOrder">
+    /// true: mở đầu bằng bước mọi người tung xúc xắc, ai cao điểm nhất đi trước (dùng khi chơi thật).
+    /// false: người ở ghế đầu đi trước (dùng cho test).
+    /// </param>
+    public GameActionResult StartGame(GameRoomState state, bool rollForOrder = false)
     {
         if (state.Phase != TurnPhase.Lobby)
             return GameActionResult.Fail("Ván chơi đã bắt đầu rồi.");
@@ -44,15 +48,89 @@ public sealed class GameEngine
         CardDecks.PopulateShuffledDecks(state, _rng);
 
         state.CurrentPlayerIndex = 0;
-        state.Phase = TurnPhase.WaitRoll;
+        state.OrderDice.Clear();
         state.GameStartedAtUtc = DateTime.UtcNow;
-        state.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(state.Rules.TurnTimeoutSeconds);
         state.Version++;
 
+        if (rollForOrder)
+        {
+            state.Phase = TurnPhase.OrderRoll;
+            state.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(OrderRollTimeoutSeconds);
+            return GameActionResult.Ok(new GameEvent(
+                "GameStarted",
+                $"Ván bắt đầu! Mỗi người nhận {FeeCalculator.FormatMoney(state.Rules.StartingMoneyMillion)}. Mọi người tung xúc xắc, ai cao điểm nhất được đi trước!",
+                new() { ["orderRoll"] = true }));
+        }
+
+        state.Phase = TurnPhase.WaitRoll;
+        state.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(state.Rules.TurnTimeoutSeconds);
         return GameActionResult.Ok(new GameEvent(
             "GameStarted",
             $"Ván Cờ Tỷ Phú 32 ô bắt đầu! Mỗi người nhận {FeeCalculator.FormatMoney(state.Rules.StartingMoneyMillion)}.",
             new() { ["firstPlayerId"] = state.CurrentPlayer.Id }));
+    }
+
+    /// <summary>Thời gian chờ mọi người tung xúc xắc chọn người đi trước; hết giờ máy tung thay.</summary>
+    public const int OrderRollTimeoutSeconds = 15;
+
+    /// <summary>Tung xúc xắc chọn người đi trước. Khi mọi người đã tung: ai cao nhất đi đầu (hòa thì tung lại giữa những người hòa).</summary>
+    public GameActionResult RollForOrder(GameRoomState state, string playerId, (int D1, int D2)? fixedDice = null)
+    {
+        if (state.Phase != TurnPhase.OrderRoll)
+            return GameActionResult.Fail("Không phải lúc tung xúc xắc chọn người đi trước.");
+        var player = state.Players.FirstOrDefault(p => p.Id == playerId);
+        if (player is null)
+            return GameActionResult.Fail("Không tìm thấy người chơi.");
+        if (state.OrderDice.ContainsKey(playerId))
+            return GameActionResult.Fail("Bạn đã tung rồi, chờ mọi người nhé.");
+
+        var (d1, d2) = fixedDice ?? (_rng.Next(1, 7), _rng.Next(1, 7));
+        state.OrderDice[playerId] = [d1, d2];
+        var events = new List<GameEvent>
+        {
+            new("OrderDiceRolled", $"{player.Name} tung được {d1} + {d2} = {d1 + d2}",
+                new() { ["playerId"] = player.Id, ["d1"] = d1, ["d2"] = d2 })
+        };
+
+        if (state.Players.All(p => state.OrderDice.ContainsKey(p.Id)))
+            DecideFirstPlayer(state, events);
+
+        state.Version++;
+        return GameActionResult.Ok(events);
+    }
+
+    private void DecideFirstPlayer(GameRoomState state, List<GameEvent> events)
+    {
+        // Những người đang tranh vị trí đầu: ban đầu là những người cao điểm nhất
+        var contenders = state.Players.ToList();
+        var totals = contenders.ToDictionary(p => p.Id, p => state.OrderDice[p.Id].Sum());
+        while (true)
+        {
+            var best = contenders.Max(p => totals[p.Id]);
+            contenders = contenders.Where(p => totals[p.Id] == best).ToList();
+            if (contenders.Count == 1) break;
+
+            // Hòa điểm cao nhất: những người hòa tự tung lại
+            events.Add(new GameEvent("OrderTie",
+                $"{string.Join(", ", contenders.Select(p => p.Name))} hòa {best} điểm, tung lại!",
+                new() { ["playerIds"] = contenders.Select(p => p.Id).ToList() }));
+            foreach (var p in contenders)
+            {
+                var (a, b) = (_rng.Next(1, 7), _rng.Next(1, 7));
+                totals[p.Id] = a + b;
+                state.OrderDice[p.Id] = [a, b];
+                events.Add(new GameEvent("OrderDiceRolled", $"{p.Name} tung lại được {a} + {b} = {a + b}",
+                    new() { ["playerId"] = p.Id, ["d1"] = a, ["d2"] = b, ["reroll"] = true }));
+            }
+        }
+
+        var first = contenders[0];
+        state.CurrentPlayerIndex = state.Players.IndexOf(first);
+        state.Phase = TurnPhase.WaitRoll;
+        state.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(state.Rules.TurnTimeoutSeconds);
+        events.Add(new GameEvent("FirstPlayerDecided",
+            $"{first.Name} cao điểm nhất ({totals[first.Id]}), được đi trước!",
+            new() { ["playerId"] = first.Id, ["total"] = totals[first.Id] }));
     }
 
     public GameActionResult RollDice(GameRoomState state, string playerId, (int D1, int D2)? fixedDice = null)
@@ -590,6 +668,20 @@ public sealed class GameEngine
             "TradeAccepted",
             $"{from.Name} và {to.Name} đã hoàn tất giao dịch!",
             new() { ["tradeId"] = offer.Id }));
+    }
+
+    /// <summary>
+    /// Người chơi còn việc phải tự quyết trước khi qua lượt (đang có đất cầm cố và đủ tiền chuộc)?
+    /// Có thì server KHÔNG tự qua lượt mà chờ họ bấm QUA LƯỢT (hết giờ lượt mới tự qua).
+    /// </summary>
+    public static bool HasPendingDecision(GameRoomState state)
+    {
+        if (state.Phase != TurnPhase.PostAction) return false;
+        var p = state.CurrentPlayer;
+        if (p.IsBankrupt || !p.IsConnected) return false;
+        return state.Ownerships.Values.Any(o =>
+            o.OwnerId == p.Id && o.Mortgaged &&
+            p.MoneyMillion >= (int)Math.Ceiling(BoardConfig.GetTile(o.TileId).MortgageValueMillion * 1.1));
     }
 
     public GameActionResult EndTurn(GameRoomState state, string playerId)

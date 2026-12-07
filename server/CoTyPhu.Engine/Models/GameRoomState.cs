@@ -16,6 +16,9 @@ public sealed class GameRoomState
     public bool CanRollAgain { get; set; }
     public (int D1, int D2)? LastDice { get; set; }
 
+    /// <summary>Kết quả tung xúc xắc chọn người đi trước: playerId -> [d1, d2].</summary>
+    public Dictionary<string, int[]> OrderDice { get; } = [];
+
     public Queue<CardDefinition> ChanceDeck { get; } = new();
     public Queue<CardDefinition> ChestDeck { get; } = new();
 

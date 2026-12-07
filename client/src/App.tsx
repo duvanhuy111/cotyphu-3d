@@ -439,7 +439,8 @@ export default function App() {
 
   const me = gameState.players.find((p) => p.id === playerId);
   const isHost = gameState.hostPlayerId === playerId;
-  const isMyTurn = gameState.currentPlayerId === playerId;
+  // Đang tung chọn người đi trước thì chưa phải lượt của ai
+  const isMyTurn = gameState.phase !== 'OrderRoll' && gameState.currentPlayerId === playerId;
   const currentTile = me ? TILE_MAP[me.position] : undefined;
   const ownershipByTile = Object.fromEntries(gameState.ownerships.map((o) => [o.tileId, o]));
   const playerById = Object.fromEntries(gameState.players.map((p) => [p.id, p]));
@@ -662,7 +663,7 @@ export default function App() {
           netWorth={netWorthByPlayer[p.id] ?? p.moneyMillion}
           slotIndex={idx}
           isMe={p.id === playerId}
-          isActive={p.id === gameState.currentPlayerId}
+          isActive={gameState.phase !== 'OrderRoll' && p.id === gameState.currentPlayerId}
           turnDeadlineUtc={gameState.turnDeadlineUtc}
           turnTimeoutSeconds={gameState.rules.turnTimeoutSeconds || 45}
           isSpeaking={Boolean(speakingMap[p.id])}
@@ -970,7 +971,61 @@ export default function App() {
         </div>
       )}
 
-            {/* NÚT ĐỔ TO TRÒN GIỮA BÀN CỜ (kiểu ZingPlay) */}
+      {/* ĐẦU VÁN: MỌI NGƯỜI TUNG XÚC XẮC, AI CAO NHẤT ĐI TRƯỚC */}
+      {gameState.phase === 'OrderRoll' && (() => {
+        const dice = gameState.orderDice ?? {};
+        const iRolled = !!playerId && !!dice[playerId];
+        const best = Math.max(0, ...Object.values(dice).map((d) => d[0] + d[1]));
+        const FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+        return (
+          <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/45 p-3">
+            <div className="w-full max-w-xs max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-white rounded-2xl p-4 shadow-2xl border-4 border-amber-300 text-center">
+              <h2 className="font-black text-indigo-900 text-base leading-tight">🎲 TUNG XÚC XẮC CHỌN NGƯỜI ĐI TRƯỚC</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">Ai cao điểm nhất được đi đầu tiên</p>
+              <div className="mt-3 space-y-1.5">
+                {gameState.players.map((p) => {
+                  const d = dice[p.id];
+                  const total = d ? d[0] + d[1] : 0;
+                  const leading = !!d && total === best;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between rounded-xl px-3 py-1.5 border-2 ${leading ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                        <span className="font-bold text-slate-800 text-sm truncate">
+                          {p.name}{p.id === playerId ? ' (Bạn)' : ''}
+                        </span>
+                      </span>
+                      {d ? (
+                        <span className="flex items-center gap-1 shrink-0">
+                          <span className="text-2xl leading-none text-slate-800">{FACES[d[0] - 1]}{FACES[d[1] - 1]}</span>
+                          <span className="font-black text-indigo-700 w-6 text-right">{total}</span>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 font-bold shrink-0">{p.isConnected ? 'đang chờ…' : '🤖 máy tung'}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {!iRolled ? (
+                <button
+                  onClick={() => void action('RollForOrder')}
+                  className="mt-3 w-full bg-gradient-to-b from-orange-400 via-red-500 to-red-700 hover:brightness-110 active:scale-95 text-white font-black py-2.5 rounded-xl shadow-lg border-2 border-amber-200 cursor-pointer text-lg"
+                >
+                  🎲 ĐỔ
+                </button>
+              ) : (
+                <p className="mt-3 text-xs font-bold text-slate-500">Chờ mọi người tung… (hết giờ máy sẽ tung thay)</p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* NÚT ĐỔ TO TRÒN GIỮA BÀN CỜ (kiểu ZingPlay) */}
       {isMyTurn && gameState.phase === 'WaitRoll' && !me?.inJail && (
         <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
           <button
@@ -985,7 +1040,7 @@ export default function App() {
 
       {/* CỤM HÀNH ĐỘNG NHỎ GỌN + NÚT MIC TRÒN GỌN (kiểu ZingPlay Ảnh 2!) */}
       <div className="pointer-events-none fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
-        {gameState.phase === 'GameOver' ? (
+        {gameState.phase === 'OrderRoll' ? null : gameState.phase === 'GameOver' ? (
           <div className="pointer-events-auto bg-slate-950/90 border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-2xl text-center flex items-center gap-3">
             <span className="text-xs sm:text-sm font-black text-amber-300">
               🏆 {playerById[gameState.winnerPlayerId ?? '']?.name} THẮNG!
@@ -1072,13 +1127,29 @@ export default function App() {
               </div>
             )}
 
-            {gameState.phase === 'PostAction' && (
-              <button
-                onClick={() => void action('EndTurn')}
-                className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-6 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-sm sm:text-base"
-              >
-                {gameState.canRollAgain ? '🎲 TUNG TIẾP (ĐÔI!)' : 'QUA LƯỢT ➔'}
-              </button>
+            {/* Còn việc phải tự quyết (vd chuộc đất cầm cố): chờ người chơi bấm QUA LƯỢT */}
+            {gameState.phase === 'PostAction' && gameState.awaitingManualEnd && (
+              <>
+                <button
+                  onClick={() => setShowAssets(true)}
+                  className="pointer-events-auto bg-emerald-500 text-slate-950 font-black py-2.5 px-4 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-[13px] sm:text-sm"
+                >
+                  🏠 Chuộc đất
+                </button>
+                <button
+                  onClick={() => void action('EndTurn')}
+                  className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-5 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-[13px] sm:text-sm"
+                >
+                  {gameState.canRollAgain ? '🎲 TUNG TIẾP' : 'QUA LƯỢT ➔'}
+                </button>
+              </>
+            )}
+
+            {/* Xong hành động: server tự chuyển lượt sau vài giây */}
+            {gameState.phase === 'PostAction' && !gameState.awaitingManualEnd && (
+              <div className="bg-slate-950/75 backdrop-blur border border-white/15 px-4 py-2 rounded-full shadow text-[13px] sm:text-sm font-bold text-slate-200">
+                {gameState.canRollAgain ? '🎲 Đổ đôi! Sắp được tung tiếp…' : '⏳ Đang chuyển lượt…'}
+              </div>
             )}
           </>
         ) : (

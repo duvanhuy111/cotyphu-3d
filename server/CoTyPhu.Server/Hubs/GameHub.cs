@@ -83,7 +83,7 @@ public sealed class GameHub : Hub
             var notReady = state.Players.Where(p => p.Id != state.HostPlayerId && !p.IsReady).Select(p => p.Name).ToList();
             if (notReady.Count > 0)
                 return GameActionResult.Fail($"Chờ {string.Join(", ", notReady)} bấm SẴN SÀNG.");
-            return _rooms.Engine.StartGame(state);
+            return _rooms.Engine.StartGame(state, rollForOrder: true);
         });
 
     public Task PlayAgain() =>
@@ -138,6 +138,9 @@ public sealed class GameHub : Hub
             await Clients.Group(roomCode).SendAsync("GameStateUpdated", GameStateDto.FromState(room.State));
         }
     }
+
+    public Task RollForOrder() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.RollForOrder(state, playerId));
 
     public Task RollDice() =>
         ExecuteInRoomAsync((state, playerId) => _rooms.Engine.RollDice(state, playerId));
@@ -351,7 +354,8 @@ public sealed class GameHub : Hub
             result = action(room.State, map.PlayerId);
             if (result.Success)
             {
-                if (room.State.Phase is not (TurnPhase.Lobby or TurnPhase.GameOver))
+                // Bước tung chọn người đi trước có đồng hồ riêng (không gia hạn mỗi lần 1 người tung)
+                if (room.State.Phase is not (TurnPhase.Lobby or TurnPhase.GameOver or TurnPhase.OrderRoll))
                     room.State.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(room.State.Rules.TurnTimeoutSeconds);
 
                 updatedDto = GameStateDto.FromState(room.State);

@@ -218,6 +218,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
             spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
           }
+        } else if (ev.type === 'OrderDiceRolled') {
+          soundService.playDiceRoll();
+        } else if (ev.type === 'FirstPlayerDecided') {
+          soundService.playLuckyFanfare();
+          spokenText = ev.message;
+          spokenFor = 'all';
+          spokenMood = 'lucky';
         } else if (ev.type === 'PlayerMoved') {
           if (pendingDicePath) {
             pendingDicePath = false;

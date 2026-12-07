@@ -32,6 +32,66 @@ public sealed class GameEngineRulesTests
         return (state, engine);
     }
 
+    private static (GameRoomState State, GameEngine Engine) CreateOrderRollGame(int playerCount)
+    {
+        var state = new GameRoomState { RoomCode = "1234", HostPlayerId = "p1" };
+        for (var i = 1; i <= playerCount; i++)
+            state.Players.Add(new PlayerState { Id = $"p{i}", Name = $"Người chơi {i}", IsReady = true });
+        var engine = new GameEngine(new Random(7));
+        Assert.True(engine.StartGame(state, rollForOrder: true).Success);
+        Assert.Equal(TurnPhase.OrderRoll, state.Phase);
+        return (state, engine);
+    }
+
+    [Fact]
+    public void HasPendingDecision_OnlyWhenCanRedeemMortgagedProperty()
+    {
+        var (state, _) = CreateStartedGame(2);
+        state.Phase = TurnPhase.PostAction;
+        var p = state.CurrentPlayer;
+        p.IsConnected = true;
+        Assert.False(GameEngine.HasPendingDecision(state)); // không có đất cầm cố -> tự qua lượt
+
+        state.Ownerships[2] = new OwnershipState { TileId = 2, OwnerId = p.Id, Floors = 1, Mortgaged = true };
+        p.MoneyMillion = 10_000;
+        Assert.True(GameEngine.HasPendingDecision(state)); // có đất cầm cố, đủ tiền chuộc -> chờ bấm
+
+        p.MoneyMillion = 0;
+        Assert.False(GameEngine.HasPendingDecision(state)); // không đủ tiền chuộc -> tự qua lượt
+
+        p.MoneyMillion = 10_000;
+        p.IsConnected = false;
+        Assert.False(GameEngine.HasPendingDecision(state)); // offline -> máy tự qua lượt
+    }
+
+    [Fact]
+    public void OrderRoll_HighestTotalGoesFirst()
+    {
+        var (state, engine) = CreateOrderRollGame(3);
+        Assert.False(engine.RollDice(state, "p1").Success); // chưa được đổ đi
+        Assert.True(engine.RollForOrder(state, "p1", (1, 2)).Success);
+        Assert.False(engine.RollForOrder(state, "p1", (6, 6)).Success); // không tung 2 lần
+        Assert.True(engine.RollForOrder(state, "p2", (6, 5)).Success);
+        Assert.Equal(TurnPhase.OrderRoll, state.Phase); // còn p3 chưa tung
+        var res = engine.RollForOrder(state, "p3", (3, 3));
+        Assert.True(res.Success);
+        Assert.Equal(TurnPhase.WaitRoll, state.Phase);
+        Assert.Equal("p2", state.CurrentPlayer.Id);
+        Assert.Contains(res.Events, e => e.Type == "FirstPlayerDecided");
+    }
+
+    [Fact]
+    public void OrderRoll_TieIsRerolledUntilOneWinner()
+    {
+        var (state, engine) = CreateOrderRollGame(3);
+        engine.RollForOrder(state, "p1", (6, 6));
+        engine.RollForOrder(state, "p2", (1, 1));
+        var res = engine.RollForOrder(state, "p3", (6, 6));
+        Assert.Equal(TurnPhase.WaitRoll, state.Phase);
+        Assert.Contains(res.Events, e => e.Type == "OrderTie");
+        Assert.Contains(state.CurrentPlayer.Id, new[] { "p1", "p3" }); // p2 thấp hơn hẳn, không được tung lại
+    }
+
     [Fact]
     public void StartGame_ShouldGive10TyAtTile1()
     {
