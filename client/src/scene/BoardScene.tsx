@@ -22,127 +22,136 @@ interface BoardSceneProps {
   onSelectTile: (tileId: number) => void;
 }
 
-const CAMERA_FOV = 28;
 const BOARD_W = 13.3; // cạnh đế bàn cờ
+const CAM_DIST = 40;
 
-/**
- * Camera Isometric 45° tự tính khoảng cách để TOÀN BỘ bàn cờ vừa khít khung hình
- * (giống ZingPlay): FOV hẹp -> ít méo phối cảnh, cạnh xa không bị bé tí.
- */
-function getResponsiveOverviewPos(width: number, height: number): [number, number, number] {
-  const aspect = width / Math.max(1, height);
-  const elev = aspect < 0.85 ? 52 : 38; // màn ngang: góc thấp, bàn dẹt rộng như ZingPlay
-  const el = (elev * Math.PI) / 180;
-  const diag = BOARD_W * Math.SQRT2;
-  const needH = diag * Math.sin(el) + 1.0; // sát mép màn hình, HUD đè lên 4 góc
-  const needW = diag * (aspect < 0.85 ? 0.82 : 0.95); // cho phép tràn nhẹ 2 đầu hình thoi
-  const t = 2 * Math.tan((CAMERA_FOV * Math.PI) / 360);
-  const d = Math.max(needH / t, needW / (t * aspect));
-  const h = d * Math.cos(el) / Math.SQRT2;
-  return [h, d * Math.sin(el), h];
+/** Góc nhìn isometric hình thoi (xoay 45°) giống ZingPlay */
+function getViewDir(aspect: number): THREE.Vector3 {
+  const el = ((aspect < 0.85 ? 46 : 30) * Math.PI) / 180;
+  return new THREE.Vector3(Math.cos(el) / Math.SQRT2, Math.sin(el), Math.cos(el) / Math.SQRT2);
 }
 
-function SmartCameraRig({
-  resetCount,
-  autoFollow,
-}: {
-  resetCount: number;
-  autoFollow: boolean;
-}) {
+/** Mức zoom (pixel / 1 đơn vị) để cả bàn cờ hình thoi vừa khít màn hình */
+function getFitZoom(width: number, height: number): number {
+  const aspect = width / Math.max(1, height);
+  const dir = getViewDir(aspect);
+  const sinEl = dir.y;
+  const cosEl = Math.sqrt(1 - sinEl * sinEl);
+  const diag = BOARD_W * Math.SQRT2;
+  const needW = diag * (aspect < 0.85 ? 0.97 : 1.0);
+  const needH = diag * sinEl + 1.3 * cosEl + 0.7; // + quân cờ / nhà / thanh nút dưới
+  return Math.min(width / needW, height / needH);
+}
+
+/**
+ * Camera Isometric hình thoi:
+ *  - 1 ngón kéo = di chuyển bàn cờ, 2 ngón chụm/mở = thu nhỏ/phóng to (chuột: kéo + lăn chuột)
+ *  - Tự bám quân cờ khi nhảy, nhưng khi người chơi đã tự chỉnh thì GIỮ NGUYÊN cho tới khi bấm 🎯
+ */
+function SmartCameraRig({ resetCount, autoFollow }: { resetCount: number; autoFollow: boolean }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera, size } = useThree();
+  const ortho = camera as THREE.OrthographicCamera;
 
-  const userDraggingRef = useRef(false);
-  const modeRef = useRef<'idle' | 'following' | 'returning'>('idle');
-  const desiredPosRef = useRef(new THREE.Vector3());
-  const desiredTargetRef = useRef(new THREE.Vector3(0, 0, 0));
+  const userControlledRef = useRef(false);
+  const modeRef = useRef<"idle" | "following" | "returning">("idle");
+  const desiredTarget = useRef(new THREE.Vector3());
 
-  const overviewPos = useMemo(
-    () => getResponsiveOverviewPos(size.width, size.height),
-    [size.width, size.height]
-  );
+  const aspect = size.width / Math.max(1, size.height);
+  const viewDir = useMemo(() => getViewDir(aspect), [aspect]);
+  const fitZoom = useMemo(() => getFitZoom(size.width, size.height), [size.width, size.height]);
 
-  // Đặt góc nhìn chuẩn ngay khi mở game hoặc khi đổi kích thước màn hình / xoay ngang điện thoại
+  const place = (target: THREE.Vector3) => {
+    camera.position.copy(target).addScaledVector(viewDir, CAM_DIST);
+    controlsRef.current?.target.copy(target);
+  };
+
+  // Khởi tạo / xoay màn hình: về toàn cảnh
   useEffect(() => {
-    camera.position.set(...overviewPos);
-    if (controlsRef.current) {
-      controlsRef.current.target.set(0, -0.3, 0);
-      controlsRef.current.update();
-    }
-    modeRef.current = 'idle';
-  }, [overviewPos, camera]);
+    place(new THREE.Vector3(0, 0, 0));
+    ortho.zoom = fitZoom;
+    ortho.updateProjectionMatrix();
+    controlsRef.current?.update();
+    userControlledRef.current = false;
+    modeRef.current = "idle";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitZoom, viewDir]);
 
-  // Nút Reset góc nhìn 🎯
+  // Nút 🎯 Đặt lại góc nhìn
   useEffect(() => {
     if (resetCount === 0) return;
-    modeRef.current = 'returning';
+    userControlledRef.current = false;
+    modeRef.current = "returning";
   }, [resetCount]);
 
   useFrame((_, delta) => {
-    if (!controlsRef.current || userDraggingRef.current) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    // Không cho kéo bàn cờ trôi mất khỏi màn hình
+    const t = controls.target;
+    const lim = BOARD_W * 0.6;
+    if (Math.abs(t.x) > lim || Math.abs(t.z) > lim || Math.abs(t.y) > lim) {
+      place(
+        new THREE.Vector3(
+          THREE.MathUtils.clamp(t.x, -lim, lim),
+          THREE.MathUtils.clamp(t.y, -lim, lim),
+          THREE.MathUtils.clamp(t.z, -lim, lim)
+        )
+      );
+      controls.update();
+    }
+
+    if (userControlledRef.current) return;
 
     const now = performance.now();
     const recentlyLanded = pawnCameraTracker.lastMoveEndedAt > 0 && now - pawnCameraTracker.lastMoveEndedAt < 650;
+    if (autoFollow && (pawnCameraTracker.isMoving || recentlyLanded)) modeRef.current = "following";
+    else if (modeRef.current === "following") modeRef.current = "returning";
 
-    if (autoFollow && (pawnCameraTracker.isMoving || recentlyLanded)) {
-      modeRef.current = 'following';
-    } else if (modeRef.current === 'following') {
-      // Hết giai đoạn bám nhân vật -> tự động mở rộng mượt trở lại góc toàn cảnh!
-      modeRef.current = 'returning';
+    if (modeRef.current === "idle") return;
+
+    let goalZoom = fitZoom;
+    if (modeRef.current === "following") {
+      desiredTarget.current.set(pawnCameraTracker.livePos.x, 0, pawnCameraTracker.livePos.z);
+      goalZoom = fitZoom * 1.7;
+    } else {
+      desiredTarget.current.set(0, 0, 0);
     }
 
-    if (modeRef.current === 'following') {
-      // Phóng cận & bám mượt nhân vật đang nhảy!
-      desiredTargetRef.current.set(
-        pawnCameraTracker.livePos.x,
-        0.5,
-        pawnCameraTracker.livePos.z
-      );
-      desiredPosRef.current.set(
-        pawnCameraTracker.livePos.x + 8.2,
-        9.0,
-        pawnCameraTracker.livePos.z + 8.2
-      );
+    const k = Math.min(1, delta * (modeRef.current === "following" ? 4.5 : 3.4));
+    place(t.clone().lerp(desiredTarget.current, k));
+    ortho.zoom += (goalZoom - ortho.zoom) * k;
+    ortho.updateProjectionMatrix();
+    controls.update();
 
-      const speed = Math.min(1, delta * 4.5);
-      camera.position.lerp(desiredPosRef.current, speed);
-      controlsRef.current.target.lerp(desiredTargetRef.current, speed * 1.25);
-      controlsRef.current.update();
-    } else if (modeRef.current === 'returning') {
-      desiredTargetRef.current.set(0, -0.3, 0);
-      desiredPosRef.current.set(...overviewPos);
-
-      const speed = Math.min(1, delta * 3.4);
-      camera.position.lerp(desiredPosRef.current, speed);
-      controlsRef.current.target.lerp(desiredTargetRef.current, speed);
-      controlsRef.current.update();
-
-      if (
-        camera.position.distanceTo(desiredPosRef.current) < 0.08 &&
-        controlsRef.current.target.distanceTo(desiredTargetRef.current) < 0.05
-      ) {
-        modeRef.current = 'idle';
-      }
+    if (
+      modeRef.current === "returning" &&
+      t.distanceTo(desiredTarget.current) < 0.03 &&
+      Math.abs(ortho.zoom - goalZoom) < 0.2
+    ) {
+      modeRef.current = "idle";
     }
   });
 
   return (
     <OrbitControls
       ref={controlsRef}
+      enableRotate={false}
+      enablePan
+      enableZoom
+      screenSpacePanning
       enableDamping
-      dampingFactor={0.08}
-      minDistance={6}
-      maxDistance={48}
-      minPolarAngle={0.22}
-      maxPolarAngle={Math.PI / 2.25}
-      target={[0, -0.3, 0]}
+      dampingFactor={0.12}
+      zoomSpeed={1.4}
+      minZoom={fitZoom * 0.75}
+      maxZoom={fitZoom * 4}
+      touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }}
+      mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
       onStart={() => {
-        // Người chơi tự xoay/zoom -> lập tức nhường quyền điều khiển, không giật lại!
-        userDraggingRef.current = true;
-        modeRef.current = 'idle';
-      }}
-      onEnd={() => {
-        userDraggingRef.current = false;
+        // Người chơi tự kéo / chụm 2 ngón -> nhường quyền camera hoàn toàn
+        userControlledRef.current = true;
+        modeRef.current = "idle";
       }}
     />
   );
@@ -202,7 +211,8 @@ export const BoardScene = memo(function BoardScene({
         shadows
         dpr={[1, 2]}
         gl={{ alpha: true, antialias: true }}
-        camera={{ position: [18, 22, 18], fov: CAMERA_FOV, near: 0.5, far: 200 }}
+        orthographic
+        camera={{ position: [24, 23, 24], zoom: 40, near: 0.1, far: 200 }}
       >
         {/* Ánh sáng ấm lễ hội làm nổi khối bàn cờ, cọc tiền & thỏi vàng ánh kim */}
         <ambientLight intensity={1.35} />

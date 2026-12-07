@@ -169,7 +169,7 @@ function PlayerCornerCard({
 
       {/* Thanh thông tin mảnh gọn kiểu ZingPlay */}
       <div
-        className="w-44 sm:w-52 rounded-xl bg-slate-950/85 backdrop-blur-md shadow-lg overflow-hidden border"
+        className="w-[min(11rem,calc(50vw-4.75rem))] sm:w-52 rounded-xl bg-slate-950/85 backdrop-blur-md shadow-lg overflow-hidden border"
         style={{ borderColor: isActive ? '#fbbf24' : `${preset.color}aa` }}
       >
         {/* Dòng tên */}
@@ -658,12 +658,12 @@ export default function App() {
               setShowMenu(false);
             }}
             title="Emoji cảm xúc"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-2 border-white flex items-center justify-center text-base cursor-pointer transition active:scale-90"
+            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-2 border-white flex items-center justify-center text-base cursor-pointer transition active:scale-90"
           >
             😊
           </button>
           {showEmojiTray && (
-            <div className="absolute right-11 top-1/2 -translate-y-1/2 bg-slate-900/95 rounded-full px-2 py-1 shadow-xl border border-amber-400/50 flex gap-1">
+            <div className="absolute right-13 top-1/2 -translate-y-1/2 bg-slate-900/95 rounded-full px-2 py-1 shadow-xl border border-amber-400/50 flex gap-1">
               {EMOJI_LIST.map((em) => (
                 <button
                   key={em}
@@ -687,7 +687,7 @@ export default function App() {
             setShowEmojiTray(false);
           }}
           title="Menu & Cài đặt"
-          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white shadow-lg border-2 border-amber-300/70 flex items-center justify-center text-base cursor-pointer transition active:scale-90"
+          className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white shadow-lg border-2 border-amber-300/70 flex items-center justify-center text-base cursor-pointer transition active:scale-90"
         >
           ⚙️
           {myOwnedTiles.length > 0 && (
@@ -695,6 +695,14 @@ export default function App() {
               {myOwnedTiles.length}
             </span>
           )}
+        </button>
+        {/* Nút về toàn cảnh (sau khi tự chụm 2 ngón phóng to / kéo bàn cờ) */}
+        <button
+          onClick={() => setResetCamCount((c) => c + 1)}
+          title="Xem toàn bàn cờ"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-sky-500 hover:bg-sky-400 text-white shadow-lg border-2 border-white flex items-center justify-center text-lg cursor-pointer transition active:scale-90"
+        >
+          ⤢
         </button>
       </div>
 
@@ -918,6 +926,19 @@ export default function App() {
         </div>
       )}
 
+            {/* NÚT ĐỔ TO TRÒN GIỮA BÀN CỜ (kiểu ZingPlay) */}
+      {isMyTurn && gameState.phase === 'WaitRoll' && !me?.inJail && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
+          <button
+            onClick={() => void action('RollDice')}
+            className="pointer-events-auto w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-gradient-to-b from-orange-400 via-red-500 to-red-700 hover:brightness-110 active:scale-90 text-white font-black shadow-2xl shadow-red-700/60 border-4 border-amber-200 ring-4 ring-red-900/40 flex flex-col items-center justify-center leading-none cursor-pointer transition"
+          >
+            <span className="text-3xl drop-shadow">🎲</span>
+            <span className="text-xl sm:text-2xl mt-1 tracking-wider drop-shadow-[0_2px_0_rgba(0,0,0,0.4)]">ĐỔ</span>
+          </button>
+        </div>
+      )}
+
       {/* CỤM HÀNH ĐỘNG NHỎ GỌN + NÚT MIC TRÒN GỌN (kiểu ZingPlay Ảnh 2!) */}
       <div className="pointer-events-none fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
         {gameState.phase === 'GameOver' ? (
@@ -936,40 +957,31 @@ export default function App() {
           </div>
         ) : isMyTurn ? (
           <>
-            {gameState.phase === 'WaitRoll' && !me?.inJail && (
-              <button
-                onClick={() => void action('RollDice')}
-                className="pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-b from-orange-400 via-red-500 to-red-600 hover:brightness-110 active:scale-90 text-white font-black text-sm sm:text-base shadow-xl shadow-red-600/50 border-[3px] border-amber-200 flex flex-col items-center justify-center leading-none cursor-pointer transition"
-              >
-                <span className="text-lg">🎲</span>
-                <span className="text-[11px] mt-0.5 tracking-wide">ĐỔ</span>
-              </button>
-            )}
 
             {gameState.phase === 'WaitRoll' && me?.inJail && (
-              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-white/20 rounded-full px-2 py-1 flex items-center gap-1.5 shadow-xl">
-                <button onClick={() => void action('ResolveJail', 'roll')} className="bg-sky-500 text-white font-black py-1 px-2.5 rounded-full text-[11px] cursor-pointer">🎲 Đổ đôi</button>
-                <button onClick={() => void action('ResolveJail', 'pay')} className="bg-amber-400 text-slate-950 font-black py-1 px-2.5 rounded-full text-[11px] cursor-pointer">Trả 1 Tỷ</button>
+              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-white/20 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl">
+                <button onClick={() => void action('ResolveJail', 'roll')} className="bg-sky-500 text-white font-black py-1.5 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">🎲 Đổ đôi</button>
+                <button onClick={() => void action('ResolveJail', 'pay')} className="bg-amber-400 text-slate-950 font-black py-1.5 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">Trả 1 Tỷ</button>
                 {me.jailFreeCards > 0 && (
-                  <button onClick={() => void action('ResolveJail', 'card')} className="bg-emerald-500 text-white font-black py-1 px-2.5 rounded-full text-[11px] cursor-pointer">Thẻ ({me.jailFreeCards})</button>
+                  <button onClick={() => void action('ResolveJail', 'card')} className="bg-emerald-500 text-white font-black py-1.5 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">Thẻ ({me.jailFreeCards})</button>
                 )}
               </div>
             )}
 
             {gameState.phase === 'WaitBuy' && currentTile && (
-              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-amber-400/50 rounded-full px-2 py-1 flex items-center gap-1.5 shadow-xl">
+              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-amber-400/50 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl">
                 {currentTile.landmarkImage && (
                   <img src={currentTile.landmarkImage} alt={currentTile.name} className="w-7 h-7 object-contain rounded-full bg-white p-0.5" />
                 )}
                 <button
                   onClick={() => void action('BuyProperty')}
-                  className="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black py-1.5 px-3 rounded-full text-[11px] cursor-pointer shadow"
+                  className="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black py-2 px-4 rounded-full text-[13px] sm:text-sm cursor-pointer shadow"
                 >
                   MUA {currentTile.name.toUpperCase()} ({formatMoney(currentTile.buyPrice ?? 0)})
                 </button>
                 <button
                   onClick={() => void action('SkipBuy')}
-                  className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-1.5 px-2.5 rounded-full text-[11px] cursor-pointer"
+                  className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer"
                 >
                   Bỏ
                 </button>
@@ -977,40 +989,40 @@ export default function App() {
             )}
 
             {gameState.phase === 'WaitUpgrade' && currentTile && (
-              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-indigo-400/50 rounded-full px-2 py-1 flex items-center gap-1.5 shadow-xl">
+              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-indigo-400/50 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl">
                 <button
                   onClick={() => void action('UpgradeFloor', currentTile.id)}
-                  className="bg-indigo-500 hover:bg-indigo-400 text-white font-black py-1.5 px-3 rounded-full text-[11px] cursor-pointer shadow"
+                  className="bg-indigo-500 hover:bg-indigo-400 text-white font-black py-2 px-4 rounded-full text-[13px] sm:text-sm cursor-pointer shadow"
                 >
                   🏗️ NÂNG TẦNG (1 TỶ)
                 </button>
-                <button onClick={() => void action('SkipUpgrade')} className="bg-slate-700 text-white font-bold py-1.5 px-2.5 rounded-full text-[11px] cursor-pointer">
+                <button onClick={() => void action('SkipUpgrade')} className="bg-slate-700 text-white font-bold py-2 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">
                   Thôi
                 </button>
               </div>
             )}
 
             {gameState.phase === 'WaitBus' && (
-              <div className="pointer-events-auto bg-amber-400 text-slate-950 rounded-full px-3 py-1 font-black text-[11px] shadow-lg">
+              <div className="pointer-events-auto bg-amber-400 text-slate-950 rounded-full px-4 py-2 font-black text-[13px] sm:text-sm shadow-lg">
                 🚌 Chạm vào ô bất kỳ để bay tới!
               </div>
             )}
 
             {gameState.phase === 'WaitCardPick' && (
-              <div className="pointer-events-auto bg-emerald-400 text-slate-950 rounded-full px-3 py-1 font-black text-[11px] shadow-lg">
+              <div className="pointer-events-auto bg-emerald-400 text-slate-950 rounded-full px-4 py-2 font-black text-[13px] sm:text-sm shadow-lg">
                 🃏 Chọn 1 thẻ bài!
               </div>
             )}
 
             {gameState.phase === 'PayDebt' && gameState.pendingDebt && (
-              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-red-400/50 rounded-full px-2 py-1 flex items-center gap-1.5 shadow-xl">
-                <button onClick={() => void action('PayPendingDebt')} className="bg-emerald-500 text-slate-950 font-black py-1.5 px-2.5 rounded-full text-[11px] cursor-pointer">
+              <div className="pointer-events-auto bg-slate-950/85 backdrop-blur border border-red-400/50 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl">
+                <button onClick={() => void action('PayPendingDebt')} className="bg-emerald-500 text-slate-950 font-black py-2 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">
                   Trả {formatMoney(gameState.pendingDebt.amountMillion)}
                 </button>
-                <button onClick={() => setShowAssets(true)} className="bg-amber-400 text-slate-950 font-black py-1.5 px-2.5 rounded-full text-[11px] cursor-pointer">
+                <button onClick={() => setShowAssets(true)} className="bg-amber-400 text-slate-950 font-black py-2 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">
                   Cầm cố
                 </button>
-                <button onClick={() => void action('DeclareBankruptcy')} className="bg-red-600 text-white font-black py-1.5 px-2.5 rounded-full text-[11px] cursor-pointer">
+                <button onClick={() => void action('DeclareBankruptcy')} className="bg-red-600 text-white font-black py-2 px-3.5 rounded-full text-[13px] sm:text-sm cursor-pointer">
                   Phá sản
                 </button>
               </div>
@@ -1019,14 +1031,14 @@ export default function App() {
             {gameState.phase === 'PostAction' && (
               <button
                 onClick={() => void action('EndTurn')}
-                className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-1.5 px-4 rounded-full shadow-lg border-2 border-white/80 cursor-pointer text-xs"
+                className="pointer-events-auto bg-gradient-to-b from-sky-400 to-blue-600 hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-6 rounded-full shadow-lg border-[3px] border-white/90 cursor-pointer text-sm sm:text-base"
               >
                 {gameState.canRollAgain ? '🎲 TUNG TIẾP (ĐÔI!)' : 'QUA LƯỢT ➔'}
               </button>
             )}
           </>
         ) : (
-          <div className="bg-slate-950/75 backdrop-blur border border-white/15 px-3 py-1 rounded-full shadow text-[11px] font-bold text-slate-200">
+          <div className="bg-slate-950/75 backdrop-blur border border-white/15 px-4 py-2 rounded-full shadow text-[13px] sm:text-sm font-bold text-slate-200">
             ⏳ Lượt <span className="text-amber-300 font-black">{currentPlayer?.name}</span>
           </div>
         )}
@@ -1035,7 +1047,7 @@ export default function App() {
         <button
           onClick={() => void (voiceJoined ? toggleVoiceMic() : toggleVoiceJoin())}
           title={voiceJoined ? (voiceMicMuted ? 'Bật Mic' : 'Tắt Mic') : 'Bật Voice Chat 4 người'}
-          className={`pointer-events-auto w-10 h-10 rounded-full shadow-xl border-2 border-white flex items-center justify-center text-base cursor-pointer transition active:scale-90 ${
+          className={`pointer-events-auto w-12 h-12 rounded-full shadow-xl border-[3px] border-white flex items-center justify-center text-xl cursor-pointer transition active:scale-90 ${
             !voiceJoined
               ? 'bg-gradient-to-b from-orange-400 to-orange-600 text-white'
               : voiceMicMuted

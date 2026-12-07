@@ -1,6 +1,6 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Billboard, Text, useTexture } from '@react-three/drei';
+import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BoardTileMeta } from '../data/boardTiles';
 import type { OwnershipDto } from '../types/game';
@@ -18,42 +18,6 @@ interface TileMeshProps {
   onSelectTile: (tileId: number) => void;
 }
 
-/** Công trình địa danh dựng đứng trên ô, luôn quay mặt về camera (như ZingPlay) */
-function LandmarkSprite({ url, size }: { url: string; size: number }) {
-  const map = useTexture(url);
-  useMemo(() => {
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
-  }, [map]);
-  return (
-    <Billboard lockX lockZ position={[0, size * 0.5, 0]}>
-      <mesh renderOrder={5}>
-        <planeGeometry args={[size, size]} />
-        <meshBasicMaterial map={map} transparent alphaTest={0.08} depthWrite={false} toneMapped={false} />
-      </mesh>
-    </Billboard>
-  );
-}
-
-function RainbowWheelDisc() {
-  const colors = ['#ef4444', '#f59e0b', '#eab308', '#22c55e', '#0ea5e9', '#8b5cf6'];
-  const seg = (Math.PI * 2) / colors.length;
-  return (
-    <group position={[0, 0.16, 0.005]}>
-      {colors.map((c, i) => (
-        <mesh key={i} rotation={[0, 0, i * seg]}>
-          <circleGeometry args={[0.3, 12, 0, seg]} />
-          <meshBasicMaterial color={c} />
-        </mesh>
-      ))}
-      <mesh position={[0, 0, 0.002]}>
-        <circleGeometry args={[0.09, 14]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-    </group>
-  );
-}
-
 export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, onSelectTile }: TileMeshProps) {
   const [hovered, setHovered] = useState(false);
   const tileGroupRef = useRef<THREE.Group>(null);
@@ -61,6 +25,10 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
 
   const [x, , z] = getTileWorldPos(tile.id);
   const rotY = getTileRotationY(tile.id);
+  // Nhìn hình thoi từ phía trước: 2 cạnh phía xa sẽ bị lộn ngược chữ -> xoay thêm 180° cho thuận mắt
+  const flipText = Math.abs(rotY - Math.PI) < 1e-3 || Math.abs(rotY + Math.PI / 2) < 1e-3;
+  const textRotY = flipText ? rotY + Math.PI : rotY;
+  const fy = flipText ? -1 : 1;
   const [inX, inZ] = getTileInwardDir(tile.id);
   const isCorner = tile.type === 'Start' || tile.type === 'Jail' || tile.type === 'Bus' || tile.type === 'Visit';
   const isWheelTile = tile.type === 'Chance' || tile.type === 'Chest';
@@ -143,12 +111,10 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
       )}
 
       {/* Chữ TRẮNG TO ĐẬM trên mặt ô (dễ đọc trên điện thoại 6 inch!) */}
-      <group position={[0, 0.212, 0]} rotation={[-Math.PI / 2, 0, rotY]}>
-        {isWheelTile && <RainbowWheelDisc />}
-
+      <group position={[0, 0.212, 0]} rotation={[-Math.PI / 2, 0, textRotY]}>
         <Text
-          position={[0, isWheelTile ? -0.34 : isCorner ? 0.15 : -0.08, 0.01]}
-          fontSize={isCorner ? 0.24 : isBuyable ? 0.235 : 0.2}
+          position={[0, fy * (isWheelTile ? 0 : isCorner ? 0.15 : ownership ? -0.1 : 0.12), 0.01]}
+          fontSize={isCorner ? 0.27 : 0.27}
           fontWeight={900}
           maxWidth={1.3}
           lineHeight={1.05}
@@ -156,7 +122,7 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
           color={isWheelTile ? '#0f172a' : '#ffffff'}
           anchorX="center"
           anchorY="middle"
-          outlineWidth={isWheelTile ? 0.012 : 0.022}
+          outlineWidth={isWheelTile ? 0.014 : 0.026}
           outlineColor={isWheelTile ? '#ffffff' : '#0f172a'}
         >
           {tile.name.toUpperCase()}
@@ -164,8 +130,8 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
 
         {!isCorner && priceLabel && (
           <Text
-            position={[0, -0.47, 0.012]}
-            fontSize={0.23}
+            position={[0, fy * -0.42, 0.012]}
+            fontSize={0.25}
             fontWeight={900}
             color={ownership ? '#fef08a' : '#fef9c3'}
             anchorX="center"
@@ -178,17 +144,17 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
         )}
 
         {tile.id === 1 && (
-          <Text position={[0, -0.24, 0.01]} fontSize={0.16} fontWeight={900} color="#fef08a" outlineWidth={0.02} outlineColor="#0f172a" anchorX="center" anchorY="middle">
+          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.16} fontWeight={900} color="#fef08a" outlineWidth={0.02} outlineColor="#0f172a" anchorX="center" anchorY="middle">
             +2 TỶ
           </Text>
         )}
         {tile.id === 9 && (
-          <Text position={[0, -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#fde68a" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
+          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#fde68a" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
             GIỮ 2 LƯỢT
           </Text>
         )}
         {tile.id === 17 && (
-          <Text position={[0, -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#e0f2fe" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
+          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#e0f2fe" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
             BAY BẤT KỲ
           </Text>
         )}
@@ -208,15 +174,6 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
           >
             {String(stepAhead)}
           </Text>
-        </group>
-      )}
-
-      {/* Địa danh 3D dựng đứng khi ô còn trống (mua rồi thì thay bằng nhà của chủ) */}
-      {tile.landmarkImage && !ownership && (
-        <group position={[inX * 0.38, 0.2, inZ * 0.38]}>
-          <Suspense fallback={null}>
-            <LandmarkSprite url={tile.landmarkImage} size={isCorner ? 1.5 : 1.25} />
-          </Suspense>
         </group>
       )}
 
