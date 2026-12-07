@@ -147,7 +147,7 @@ function PlayerCornerCard({
     >
       {/* Avatar vuông gọn */}
       <div
-        className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-900/90 p-0.5 shadow-lg border-2 shrink-0 overflow-hidden transition ${
+        className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-slate-900/90 p-0.5 shadow-lg border-2 shrink-0 overflow-hidden transition ${
           isSpeaking
             ? 'ring-3 ring-emerald-400 scale-105'
             : isActive
@@ -169,12 +169,12 @@ function PlayerCornerCard({
 
       {/* Thanh thông tin mảnh gọn kiểu ZingPlay */}
       <div
-        className="w-32 sm:w-40 rounded-xl bg-slate-950/80 backdrop-blur-md shadow-lg overflow-hidden border"
+        className="w-36 sm:w-44 rounded-xl bg-slate-950/85 backdrop-blur-md shadow-lg overflow-hidden border"
         style={{ borderColor: isActive ? '#fbbf24' : `${preset.color}aa` }}
       >
         {/* Dòng tên */}
         <div
-          className="px-2 py-0.5 text-white text-[10px] sm:text-[11px] font-black flex items-center justify-between gap-1 leading-tight"
+          className="px-2 py-1 text-white text-[12px] sm:text-[13px] font-black flex items-center justify-between gap-1 leading-tight"
           style={{ backgroundColor: preset.color }}
         >
           <span className="truncate">
@@ -197,14 +197,14 @@ function PlayerCornerCard({
         </div>
 
         {/* Tiền mặt & Tổng tài sản */}
-        <div className="px-2 py-0.5 text-[10px] sm:text-[11px] leading-tight">
+        <div className="px-2 py-1 text-[12px] sm:text-[14px] leading-tight">
           <div className="flex items-center justify-between">
-            <span className="text-slate-400 text-[9px]">Tiền mặt</span>
+            <span className="text-slate-300 text-[10px] sm:text-[11px]">Tiền mặt</span>
             <span className="text-amber-300 font-black">{formatMoney(player.moneyMillion)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-400 text-[9px]">Tài sản</span>
-            <span className="text-sky-200 font-bold text-[9px] sm:text-[10px]">{formatMoney(netWorth)}</span>
+            <span className="text-slate-300 text-[10px] sm:text-[11px]">Tài sản</span>
+            <span className="text-sky-200 font-bold text-[11px] sm:text-[13px]">{formatMoney(netWorth)}</span>
           </div>
         </div>
 

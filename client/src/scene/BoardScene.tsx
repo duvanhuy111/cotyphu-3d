@@ -22,21 +22,24 @@ interface BoardSceneProps {
   onSelectTile: (tileId: number) => void;
 }
 
+const CAMERA_FOV = 28;
+const BOARD_W = 13.3; // cạnh đế bàn cờ
+
 /**
- * Tính vị trí camera Isometric 45° sát tràn màn hình theo tỷ lệ điện thoại ngang / dọc / laptop.
+ * Camera Isometric 45° tự tính khoảng cách để TOÀN BỘ bàn cờ vừa khít khung hình
+ * (giống ZingPlay): FOV hẹp -> ít méo phối cảnh, cạnh xa không bị bé tí.
  */
 function getResponsiveOverviewPos(width: number, height: number): [number, number, number] {
   const aspect = width / Math.max(1, height);
-  if (aspect < 0.85) {
-    // Điện thoại màn hình dọc -> lùi nhẹ để không cắt mất 2 góc trái/phải
-    return [14.2, 15.0, 14.2];
-  }
-  if (aspect >= 1.75) {
-    // Điện thoại màn hình ngang (20:9, 19.5:9) -> kéo GẦN & GÓC THẤP giống Ảnh 2 ZingPlay!
-    return [10.4, 9.6, 10.4];
-  }
-  // Laptop / Tablet (16:9, 16:10)
-  return [11.6, 11.0, 11.6];
+  const elev = aspect < 0.85 ? 56 : 50; // độ nâng góc nhìn
+  const el = (elev * Math.PI) / 180;
+  const diag = BOARD_W * Math.SQRT2;
+  const needH = diag * Math.sin(el) + 2.4; // + chừa chỗ cho quân cờ, nhà và HUD
+  const needW = diag + 1.2;
+  const t = 2 * Math.tan((CAMERA_FOV * Math.PI) / 360);
+  const d = Math.max(needH / t, needW / (t * aspect));
+  const h = d * Math.cos(el) / Math.SQRT2;
+  return [h, d * Math.sin(el), h];
 }
 
 function SmartCameraRig({
@@ -96,9 +99,9 @@ function SmartCameraRig({
         pawnCameraTracker.livePos.z
       );
       desiredPosRef.current.set(
-        pawnCameraTracker.livePos.x + 5.6,
-        6.4,
-        pawnCameraTracker.livePos.z + 5.6
+        pawnCameraTracker.livePos.x + 8.2,
+        9.0,
+        pawnCameraTracker.livePos.z + 8.2
       );
 
       const speed = Math.min(1, delta * 4.5);
@@ -128,8 +131,8 @@ function SmartCameraRig({
       ref={controlsRef}
       enableDamping
       dampingFactor={0.08}
-      minDistance={6.5}
-      maxDistance={28}
+      minDistance={6}
+      maxDistance={48}
       minPolarAngle={0.22}
       maxPolarAngle={Math.PI / 2.25}
       target={[0, -0.3, 0]}
@@ -183,7 +186,7 @@ export const BoardScene = memo(function BoardScene({
       className="w-full h-full touch-none relative"
       style={{
         background:
-          'radial-gradient(ellipse at 50% 42%, #432b85 0%, #241957 52%, #110b2e 100%)',
+          'radial-gradient(ellipse at 50% 45%, #6d4fc2 0%, #43309a 50%, #1f1654 100%)',
       }}
     >
       {/* Nền sao đêm lấp lánh nhẹ (phong cách Đêm Lễ Hội Ảnh 2) */}
@@ -199,10 +202,10 @@ export const BoardScene = memo(function BoardScene({
         shadows
         dpr={[1, 2]}
         gl={{ alpha: true, antialias: true }}
-        camera={{ position: [11.6, 11.0, 11.6], fov: 38, near: 0.1, far: 120 }}
+        camera={{ position: [18, 22, 18], fov: CAMERA_FOV, near: 0.5, far: 200 }}
       >
         {/* Ánh sáng ấm lễ hội làm nổi khối bàn cờ, cọc tiền & thỏi vàng ánh kim */}
-        <ambientLight intensity={0.95} />
+        <ambientLight intensity={1.35} />
         <hemisphereLight args={['#fef3c7', '#312e81', 0.7]} />
         <directionalLight
           position={[11, 20, 9]}

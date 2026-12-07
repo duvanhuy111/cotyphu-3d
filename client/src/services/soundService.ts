@@ -240,24 +240,66 @@ class SoundService {
   /**
    * Đọc giọng nói Tiếng Việt chúc mừng / tiếc nuối theo đúng ý nghĩa ô & thẻ vừa vào.
    */
+  private viVoice: SpeechSynthesisVoice | null = null;
+  private fallbackAudio: HTMLAudioElement | null = null;
+
+  /** Chọn giọng tiếng Việt tốt nhất có trên máy (ưu tiên Google / Microsoft Neural). */
+  private pickVietnameseVoice(): SpeechSynthesisVoice | null {
+    const voices = window.speechSynthesis.getVoices();
+    const vi = voices.filter((v) => {
+      const l = v.lang.toLowerCase().replace('_', '-');
+      return l === 'vi' || l.startsWith('vi-') || /vietnam|tiếng việt|hoaimy|namminh/i.test(v.name);
+    });
+    if (vi.length === 0) return null;
+    const score = (v: SpeechSynthesisVoice) =>
+      (/natural|online|neural|google|hoaimy|namminh/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+    return vi.sort((a, b) => score(b) - score(a))[0];
+  }
+
+  private speakViaOnlineTts(text: string) {
+    try {
+      this.fallbackAudio?.pause();
+      const url =
+        'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' +
+        encodeURIComponent(text.slice(0, 190));
+      const audio = new Audio(url);
+      audio.volume = 0.95;
+      this.fallbackAudio = audio;
+      void audio.play().catch(() => {});
+    } catch {
+      // bỏ qua
+    }
+  }
+
+  /**
+   * Đọc giọng Tiếng Việt. Nếu máy không có giọng vi-VN (vd Chrome/Windows chưa cài)
+   * thì dùng TTS online tiếng Việt, không để trình duyệt đọc bằng giọng Anh.
+   */
   speakVietnamese(text: string, mood: 'lucky' | 'unlucky' | 'neutral' = 'neutral') {
-    if (!this.voiceAnnouncerEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!this.voiceAnnouncerEnabled || typeof window === 'undefined') return;
+    if (!('speechSynthesis' in window)) {
+      this.speakViaOnlineTts(text);
+      return;
+    }
     try {
       const synth = window.speechSynthesis;
+      if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
+      if (!this.viVoice) {
+        // Danh sách giọng nạp bất đồng bộ: lần sau sẽ có
+        synth.addEventListener('voiceschanged', () => (this.viVoice = this.pickVietnameseVoice()), { once: true });
+        this.speakViaOnlineTts(text);
+        return;
+      }
       synth.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
-      utter.rate = mood === 'lucky' ? 1.08 : mood === 'unlucky' ? 0.96 : 1.02;
-      utter.pitch = mood === 'lucky' ? 1.15 : mood === 'unlucky' ? 0.88 : 1.0;
+      utter.voice = this.viVoice;
+      utter.rate = mood === 'lucky' ? 1.05 : mood === 'unlucky' ? 0.95 : 1.0;
+      utter.pitch = mood === 'lucky' ? 1.1 : mood === 'unlucky' ? 0.92 : 1.0;
       utter.volume = 0.95;
-
-      const voices = synth.getVoices();
-      const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
-      if (viVoice) utter.voice = viVoice;
-
       synth.speak(utter);
     } catch {
-      // Bỏ qua nếu trình duyệt không hỗ trợ SpeechSynthesis
+      this.speakViaOnlineTts(text);
     }
   }
 }
