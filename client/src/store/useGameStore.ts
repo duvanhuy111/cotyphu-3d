@@ -33,6 +33,7 @@ interface GameStore {
   drawnCard: DrawnCardPopup | null;
   soundEnabled: boolean;
   bgmEnabled: boolean;
+  bgmVolume: number;
   voiceAnnouncerEnabled: boolean;
   autoFollowCamera: boolean;
   rollSeq: number;
@@ -55,6 +56,7 @@ interface GameStore {
   dismissCard: () => void;
   toggleSound: () => void;
   toggleBgm: () => void;
+  setBgmVolume: (v: number) => void;
   toggleVoiceAnnouncer: () => void;
   toggleAutoFollowCamera: () => void;
   initListeners: () => void;
@@ -109,6 +111,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   drawnCard: null,
   soundEnabled: true,
   bgmEnabled: true,
+  bgmVolume: soundService.bgmVolume,
   voiceAnnouncerEnabled: true,
   autoFollowCamera: true,
   rollSeq: 0,
@@ -139,6 +142,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       soundService.setBgmEnabled(next);
       return { bgmEnabled: next };
     }),
+  setBgmVolume: (v) => {
+    soundService.setBgmVolume(v);
+    set({ bgmVolume: soundService.bgmVolume });
+  },
   toggleVoiceAnnouncer: () =>
     set((s) => {
       const next = !s.voiceAnnouncerEnabled;

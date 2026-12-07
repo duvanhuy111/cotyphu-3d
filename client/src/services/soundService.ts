@@ -1,31 +1,24 @@
-// Giai điệu vui tươi, êm tai kiểu board game (C -> Am -> F -> G, 110 BPM)
-const MELODY_NOTES = [
-  523.25, 0, 659.25, 587.33, 523.25, 0, 392.0, 0,
-  440.0, 0, 523.25, 659.25, 587.33, 0, 0, 0,
-  349.23, 0, 440.0, 523.25, 493.88, 0, 440.0, 0,
-  392.0, 440.0, 493.88, 587.33, 523.25, 0, 0, 0,
-];
-
-const BASS_NOTES = [
-  130.81, 0, 0, 0, 196.0, 0, 0, 0,
-  110.0, 0, 0, 0, 164.81, 0, 0, 0,
-  174.61, 0, 0, 0, 130.81, 0, 0, 0,
-  196.0, 0, 0, 0, 146.83, 0, 196.0, 0,
-];
-
-const CHORD_ROOTS: Record<number, number[]> = {
-  0: [261.63, 329.63, 392.0],  // C major
-  8: [220.0, 261.63, 329.63],  // A minor
-  16: [174.61, 220.0, 261.63], // F major
-  24: [196.0, 246.94, 293.66], // G major
-};
+const BGM_URL = `${import.meta.env.BASE_URL}audio/nhac_nen.mp3`;
+const BGM_VOLUME_KEY = 'cotyphu_bgm_volume_v1';
+/** Hệ số giảm nhạc nền khi có người đang nói trên Voice Chat */
+const BGM_DUCK_FACTOR = 0.22;
 
 class SoundService {
+  private static loadBgmVolume(): number {
+    try {
+      const v = Number(localStorage.getItem(BGM_VOLUME_KEY));
+      if (localStorage.getItem(BGM_VOLUME_KEY) !== null && Number.isFinite(v)) return Math.min(1, Math.max(0, v));
+    } catch { /* bỏ qua */ }
+    return 0.5;
+  }
+
   private ctx: AudioContext | null = null;
   private bgmGain: GainNode | null = null;
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
+  private bgmAudio: HTMLAudioElement | null = null;
   private bgmRunning = false;
+  private bgmPrimed = false;
+  /** Độ to nhạc nền 0..1 (lưu lại cho lần sau) */
+  public bgmVolume = SoundService.loadBgmVolume();
   private voiceDucked = false;
 
   public enabled = true;
@@ -43,7 +36,7 @@ class SoundService {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
       this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = this.bgmEnabled ? 0.2 : 0;
+      this.bgmGain.gain.value = this.bgmTargetGain();
       this.bgmGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
@@ -59,8 +52,16 @@ class SoundService {
     const ctx = this.ensureCtx();
     this.unlockSpeech();
     if (!ctx) return true;
-    if (this.bgmEnabled && this.inGame && !this.bgmRunning) {
-      this.startBgmLoop();
+    if (this.bgmEnabled && this.inGame) {
+      if (!this.bgmRunning) this.startBgmLoop();
+    } else if (!this.bgmPrimed) {
+      // Điện thoại chỉ cho phát nhạc về sau nếu thẻ audio đã được phát 1 lần trong lúc chạm:
+      // phát rồi dừng ngay để 'mở khóa' sẵn cho lúc vào ván.
+      const audio = this.ensureBgmAudio();
+      if (audio) {
+        this.bgmPrimed = true;
+        void audio.play().then(() => { if (!this.bgmRunning) audio.pause(); }).catch(() => { this.bgmPrimed = false; });
+      }
     }
     return ctx.state === 'running';
   }
@@ -117,13 +118,21 @@ class SoundService {
     }
   }
 
+  /** Mức âm lượng thực tế của nhạc nền: tắt = 0, đang có người nói Voice Chat thì hạ nhỏ. */
+  private bgmTargetGain(): number {
+    if (!this.bgmEnabled) return 0;
+    return this.bgmVolume * (this.voiceDucked ? BGM_DUCK_FACTOR : 1);
+  }
+
+  private applyBgmGain(smooth = 0.08) {
+    if (!this.ctx || !this.bgmGain) return;
+    this.bgmGain.gain.setTargetAtTime(this.bgmTargetGain(), this.ctx.currentTime, smooth);
+  }
+
   setBgmEnabled(on: boolean) {
     this.bgmEnabled = on;
-    const ctx = this.ensureCtx();
-    if (!ctx || !this.bgmGain) return;
-
-    const target = on ? (this.voiceDucked ? 0.045 : 0.2) : 0;
-    this.bgmGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+    if (!this.ensureCtx()) return;
+    this.applyBgmGain();
 
     if (on && this.inGame && !this.bgmRunning) {
       this.startBgmLoop();
@@ -132,75 +141,53 @@ class SoundService {
     }
   }
 
+  /** Chỉnh độ to nhạc nền (0..1) và nhớ lại cho lần sau. Kéo lên > 0 thì tự bật lại nhạc nếu đang tắt tiếng. */
+  setBgmVolume(v: number) {
+    this.bgmVolume = Math.min(1, Math.max(0, v));
+    try { localStorage.setItem(BGM_VOLUME_KEY, String(this.bgmVolume)); } catch { /* bỏ qua */ }
+    this.applyBgmGain(0.03);
+  }
+
   /**
    * Tự giảm nhỏ nhạc nền khi có người đang nói trên Voice Chat để nghe giọng rõ nét.
    */
   setVoiceDucking(isSomeoneSpeaking: boolean) {
     if (this.voiceDucked === isSomeoneSpeaking) return;
     this.voiceDucked = isSomeoneSpeaking;
-    if (!this.ctx || !this.bgmGain || !this.bgmEnabled) return;
-    const target = isSomeoneSpeaking ? 0.045 : 0.2;
-    this.bgmGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.12);
+    this.applyBgmGain(0.12);
+  }
+
+  /** Tạo (1 lần) thẻ audio phát file nhạc nền và nối vào bgmGain, để chỉnh to nhỏ được cả trên iPhone. */
+  private ensureBgmAudio(): HTMLAudioElement | null {
+    if (this.bgmAudio) return this.bgmAudio;
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.bgmGain) return null;
+    try {
+      const audio = new Audio(BGM_URL);
+      audio.loop = true;
+      audio.preload = 'auto';
+      ctx.createMediaElementSource(audio).connect(this.bgmGain);
+      this.bgmAudio = audio;
+    } catch {
+      return null;
+    }
+    return this.bgmAudio;
   }
 
   private startBgmLoop() {
-    if (this.bgmRunning) return;
+    const audio = this.ensureBgmAudio();
+    if (!audio) return;
     this.bgmRunning = true;
-    const stepMs = 265; // ~113 BPM 8th-note groove
-
-    this.bgmTimer = window.setInterval(() => {
-      if (!this.bgmEnabled || !this.ctx || !this.bgmGain || this.ctx.state !== 'running') return;
-      const step = this.bgmStep % MELODY_NOTES.length;
-      const now = this.ctx.currentTime;
-
-      // 1. Giai điệu marimba ấm áp
-      const melody = MELODY_NOTES[step];
-      if (melody > 0) {
-        this.playBgmVoice(melody, now, 0.22, 'sine', 0.24);
-        this.playBgmVoice(melody * 2, now, 0.1, 'sine', 0.05);
-      }
-
-      // 2. Bass nhẹ tạo nhịp
-      const bass = BASS_NOTES[step];
-      if (bass > 0) {
-        this.playBgmVoice(bass, now, 0.32, 'triangle', 0.22);
-      }
-
-      // 3. Hợp âm nền mềm ở đầu mỗi ô nhịp
-      const chord = CHORD_ROOTS[step];
-      if (chord) {
-        for (const freq of chord) {
-          this.playBgmVoice(freq, now, 1.5, 'sine', 0.065);
-        }
-      }
-
-      this.bgmStep++;
-    }, stepMs);
+    this.applyBgmGain();
+    void audio.play().catch(() => {
+      // Bị chặn tự phát (chưa chạm màn hình): lần chạm sau sẽ thử lại
+      this.bgmRunning = false;
+    });
   }
 
   private stopBgmLoop() {
     this.bgmRunning = false;
-    if (this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-  }
-
-  private playBgmVoice(freq: number, startTime: number, duration: number, type: OscillatorType, volume: number) {
-    if (!this.ctx || !this.bgmGain) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, startTime);
-
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(volume, startTime + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-
-    osc.connect(gain);
-    gain.connect(this.bgmGain);
-    osc.start(startTime);
-    osc.stop(startTime + duration + 0.02);
+    this.bgmAudio?.pause();
   }
 
   // ----------------- Hiệu ứng âm thanh SFX -----------------

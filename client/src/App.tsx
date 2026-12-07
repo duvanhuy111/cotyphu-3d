@@ -238,6 +238,7 @@ export default function App() {
     drawnCard,
     soundEnabled,
     bgmEnabled,
+    bgmVolume,
     voiceAnnouncerEnabled,
     autoFollowCamera,
     rollSeq,
@@ -255,6 +256,7 @@ export default function App() {
     dismissCard,
     toggleSound,
     toggleBgm,
+    setBgmVolume,
     toggleVoiceAnnouncer,
     toggleAutoFollowCamera,
     initListeners,
@@ -761,6 +763,11 @@ export default function App() {
         </button>
       </div>
 
+      {/* Bấm ra ngoài thì tự đóng menu ⚙️ */}
+      {showMenu && <div className="fixed inset-0 z-[25]" onClick={() => setShowMenu(false)} />}
+      {/* Bấm ra ngoài thì tự đóng khay emoji (các nút bên phải z-20 vẫn bấm được) */}
+      {showEmojiTray && <div className="fixed inset-0 z-[15]" onClick={() => setShowEmojiTray(false)} />}
+
       {/* BẢNG MENU TỔNG HỢP GỌN GÀNG KHI BẤM ⚙️ */}
       {showMenu && (
         <div
@@ -793,6 +800,20 @@ export default function App() {
             <span>🎵 Nhạc nền</span>
             <span className={bgmEnabled ? 'text-emerald-400' : 'text-slate-400'}>{bgmEnabled ? 'BẬT' : 'TẮT'}</span>
           </button>
+          <div className="flex items-center gap-2 px-2.5 py-1">
+            <span className="text-sm" aria-hidden>{bgmVolume === 0 ? '🔈' : bgmVolume < 0.5 ? '🔉' : '🔊'}</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(bgmVolume * 100)}
+              onChange={(e) => setBgmVolume(Number(e.target.value) / 100)}
+              aria-label="Độ to nhạc nền"
+              className="flex-1 h-5 cursor-pointer accent-amber-400"
+            />
+            <span className="w-8 text-right text-[11px] font-black text-amber-300 tabular-nums">{Math.round(bgmVolume * 100)}%</span>
+          </div>
           <button
             onClick={toggleSound}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
