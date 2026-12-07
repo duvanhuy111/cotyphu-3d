@@ -818,7 +818,7 @@ export default function App() {
             onClick={toggleSound}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
           >
-            <span>🔔 Hiệu ứng</span>
+            <span>🔔 Hiệu ứng & nhạc meme</span>
             <span className={soundEnabled ? 'text-emerald-400' : 'text-slate-400'}>{soundEnabled ? 'BẬT' : 'TẮT'}</span>
           </button>
           <button

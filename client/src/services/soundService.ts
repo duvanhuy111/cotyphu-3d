@@ -163,7 +163,9 @@ class SoundService {
   playSfx(kind: SfxKind, opts: { pick?: number; onDone?: () => void } = {}) {
     const { count } = SFX_DIRS[kind];
     const done = once(opts.onDone);
-    if (!this.enabled) { done(); return; }
+    // Nhạc thắng / thua BẮT BUỘC phát, không phụ thuộc công tắc hiệu ứng & nhạc meme
+    const mandatory = kind === 'win' || kind === 'lose';
+    if (!this.enabled && !mandatory) { done(); return; }
     try {
       const n = opts.pick !== undefined ? (Math.abs(Math.floor(opts.pick)) % count) + 1 : Math.floor(Math.random() * count) + 1;
       const audio = this.resultAudio ?? new Audio();
