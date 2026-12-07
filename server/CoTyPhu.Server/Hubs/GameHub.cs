@@ -1,0 +1,331 @@
+using CoTyPhu.Engine.Events;
+using CoTyPhu.Engine.Models;
+using CoTyPhu.Server.Dtos;
+using CoTyPhu.Server.Services;
+using Microsoft.AspNetCore.SignalR;
+
+namespace CoTyPhu.Server.Hubs;
+
+public sealed class GameHub : Hub
+{
+    private readonly RoomManager _rooms;
+
+    public GameHub(RoomManager rooms)
+    {
+        _rooms = rooms;
+    }
+
+    public async Task<JoinRoomResponse> CreateRoom(string playerName, string avatar = "avatar1")
+    {
+        var (room, player, sessionId) = await _rooms.CreateRoomAsync(Context.ConnectionId, playerName, avatar);
+        await Groups.AddToGroupAsync(Context.ConnectionId, room.State.RoomCode);
+
+        var dto = GameStateDto.FromState(room.State);
+        await Clients.Group(room.State.RoomCode).SendAsync("GameStateUpdated", dto);
+
+        return new JoinRoomResponse(true, null, room.State.RoomCode, player.Id, sessionId, dto);
+    }
+
+    public async Task<JoinRoomResponse> JoinRoom(string roomCode, string playerName, string avatar = "avatar2", string? sessionId = null)
+    {
+        var (ok, error, room, player, finalSessionId, isReconnect) =
+            await _rooms.JoinRoomAsync(Context.ConnectionId, roomCode, playerName, avatar, sessionId);
+
+        if (!ok || room is null || player is null)
+            return new JoinRoomResponse(false, error, null, null, null, null);
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, room.State.RoomCode);
+
+        var dto = GameStateDto.FromState(room.State);
+        await Clients.Group(room.State.RoomCode).SendAsync("GameStateUpdated", dto);
+
+        if (isReconnect)
+        {
+            await Clients.Group(room.State.RoomCode).SendAsync("PlayerPresenceChanged",
+                new { playerId = player.Id, name = player.Name, isConnected = true });
+        }
+
+        return new JoinRoomResponse(true, null, room.State.RoomCode, player.Id, finalSessionId, dto);
+    }
+
+    public Task UpdateLobby(string token, string color, bool isReady) =>
+        ExecuteInRoomAsync((state, playerId) =>
+        {
+            if (state.Phase != TurnPhase.Lobby)
+                return GameActionResult.Fail("Phòng đã bắt đầu.");
+
+            var p = state.Players.First(x => x.Id == playerId);
+            if (!string.IsNullOrWhiteSpace(token)) p.Token = token;
+            if (!string.IsNullOrWhiteSpace(color)) p.Color = color;
+            p.IsReady = isReady;
+            state.Version++;
+            return GameActionResult.Ok();
+        });
+
+    public Task UpdateSettings(HouseRules rules) =>
+        ExecuteInRoomAsync((state, playerId) =>
+        {
+            if (state.Phase != TurnPhase.Lobby)
+                return GameActionResult.Fail("Chỉ chỉnh luật khi đang ở phòng chờ.");
+            if (state.HostPlayerId != playerId)
+                return GameActionResult.Fail("Chỉ chủ phòng mới được chỉnh luật.");
+
+            state.Rules = rules;
+            state.Version++;
+            return GameActionResult.Ok(new GameEvent("SettingsUpdated", "Chủ phòng đã cập nhật luật chơi."));
+        });
+
+    public Task StartGame() =>
+        ExecuteInRoomAsync((state, playerId) =>
+        {
+            if (state.HostPlayerId != playerId)
+                return GameActionResult.Fail("Chỉ chủ phòng mới có thể bắt đầu ván.");
+            return _rooms.Engine.StartGame(state);
+        });
+
+    public Task PlayAgain() =>
+        ExecuteInRoomAsync((state, playerId) =>
+        {
+            if (state.HostPlayerId != playerId)
+                return GameActionResult.Fail("Chỉ chủ phòng mới có thể tạo ván mới.");
+            state.Phase = TurnPhase.Lobby;
+            state.Version++;
+            return GameActionResult.Ok(new GameEvent("ReturnedToLobby", "Quay lại phòng chờ để chơi ván mới!"));
+        });
+
+    public Task RollDice() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.RollDice(state, playerId));
+
+    public Task ResolveJail(string method) =>
+        ExecuteInRoomAsync((state, playerId) =>
+        {
+            var parsed = method.ToLowerInvariant() switch
+            {
+                "pay" => JailMethod.Pay,
+                "card" => JailMethod.Card,
+                _ => JailMethod.Roll
+            };
+            return _rooms.Engine.ResolveJail(state, playerId, parsed);
+        });
+
+    public Task BuyProperty() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.BuyProperty(state, playerId));
+
+    public Task SkipBuy() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.SkipBuy(state, playerId));
+
+    public Task UpgradeFloor(int tileId) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.UpgradeFloor(state, playerId, tileId));
+
+    public Task SkipUpgrade() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.SkipUpgrade(state, playerId));
+
+    public Task BusTravel(int targetTileId) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.BusTravel(state, playerId, targetTileId));
+
+    public Task PickCard(int chosenIndex) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.PickCard(state, playerId, chosenIndex));
+
+    public Task SellFloor(int tileId) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.SellFloor(state, playerId, tileId));
+
+    public Task Mortgage(int tileId) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.Mortgage(state, playerId, tileId));
+
+    public Task Unmortgage(int tileId) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.Unmortgage(state, playerId, tileId));
+
+    public Task PayPendingDebt() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.PayPendingDebt(state, playerId));
+
+    public Task DeclareBankruptcy() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.DeclareBankruptcy(state, playerId));
+
+    public Task ProposeTrade(ProposeTradeRequest req) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.ProposeTrade(state, new TradeOffer
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            FromPlayerId = playerId,
+            ToPlayerId = req.ToPlayerId,
+            OfferTileIds = req.OfferTileIds,
+            OfferMoneyMillion = req.OfferMoneyMillion,
+            OfferJailCards = req.OfferJailCards,
+            RequestTileIds = req.RequestTileIds,
+            RequestMoneyMillion = req.RequestMoneyMillion,
+            RequestJailCards = req.RequestJailCards
+        }));
+
+    public Task RespondTrade(string tradeId, bool accept) =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.RespondTrade(state, playerId, tradeId, accept));
+
+    public Task EndTurn() =>
+        ExecuteInRoomAsync((state, playerId) => _rooms.Engine.EndTurn(state, playerId));
+
+    public async Task SendEmoji(string emoji)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null || string.IsNullOrWhiteSpace(emoji)) return;
+
+        await Clients.Group(map.RoomCode).SendAsync("EmojiReceived", new
+        {
+            playerId = map.PlayerId,
+            emoji = emoji[..Math.Min(emoji.Length, 8)]
+        });
+    }
+
+    // ----------------- Voice Chat WebRTC Signaling (tối đa 4 người) -----------------
+
+    public async Task<string[]> JoinVoice()
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return [];
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null) return [];
+
+        string[] existingPeers;
+        await room.Lock.WaitAsync();
+        try
+        {
+            existingPeers = room.VoicePlayerIds.Where(id => id != map.PlayerId).ToArray();
+            room.VoicePlayerIds.Add(map.PlayerId);
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        await Clients.GroupExcept(map.RoomCode, Context.ConnectionId)
+            .SendAsync("VoicePeerJoined", map.PlayerId);
+
+        return existingPeers;
+    }
+
+    public async Task LeaveVoice()
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return;
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null) return;
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            room.VoicePlayerIds.Remove(map.PlayerId);
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        await Clients.GroupExcept(map.RoomCode, Context.ConnectionId)
+            .SendAsync("VoicePeerLeft", map.PlayerId);
+    }
+
+    public async Task SendVoiceSignal(string targetPlayerId, string signalType, string payloadJson)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return;
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null) return;
+
+        string? targetConnId;
+        await room.Lock.WaitAsync();
+        try
+        {
+            room.PlayerToConnection.TryGetValue(targetPlayerId, out targetConnId);
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        if (!string.IsNullOrWhiteSpace(targetConnId))
+        {
+            await Clients.Client(targetConnId).SendAsync("VoiceSignalReceived", new
+            {
+                fromPlayerId = map.PlayerId,
+                signalType,
+                payloadJson
+            });
+        }
+    }
+
+    public async Task SetVoiceMuted(bool isMuted)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return;
+
+        await Clients.Group(map.RoomCode).SendAsync("VoiceMuteUpdated", new
+        {
+            playerId = map.PlayerId,
+            isMuted
+        });
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        var (roomCode, playerId) = await _rooms.HandleDisconnectAsync(Context.ConnectionId);
+        if (roomCode is not null && playerId is not null)
+        {
+            var room = _rooms.GetRoom(roomCode);
+            if (room is not null)
+            {
+                await Clients.Group(roomCode).SendAsync("VoicePeerLeft", playerId);
+                await Clients.Group(roomCode).SendAsync("PlayerPresenceChanged",
+                    new { playerId, isConnected = false });
+                await Clients.Group(roomCode).SendAsync("GameStateUpdated", GameStateDto.FromState(room.State));
+            }
+        }
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task ExecuteInRoomAsync(Func<GameRoomState, string, GameActionResult> action)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null)
+        {
+            await Clients.Caller.SendAsync("GameError", "Bạn chưa vào phòng nào.");
+            return;
+        }
+
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null)
+        {
+            await Clients.Caller.SendAsync("GameError", "Phòng không tồn tại.");
+            return;
+        }
+
+        GameActionResult result;
+        GameStateDto? updatedDto = null;
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            room.LastActivityUtc = DateTime.UtcNow;
+            result = action(room.State, map.PlayerId);
+            if (result.Success)
+            {
+                if (room.State.Phase is not (TurnPhase.Lobby or TurnPhase.GameOver))
+                    room.State.TurnDeadlineUtc = DateTime.UtcNow.AddSeconds(room.State.Rules.TurnTimeoutSeconds);
+
+                updatedDto = GameStateDto.FromState(room.State);
+            }
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        if (!result.Success)
+        {
+            await Clients.Caller.SendAsync("GameError", result.Error ?? "Thao tác không hợp lệ.");
+            return;
+        }
+
+        if (result.Events.Count > 0)
+            await Clients.Group(map.RoomCode).SendAsync("GameEventOccurred", result.Events);
+
+        if (updatedDto is not null)
+            await Clients.Group(map.RoomCode).SendAsync("GameStateUpdated", updatedDto);
+    }
+}

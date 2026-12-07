@@ -1,0 +1,25 @@
+{
+  "name": "Cờ Tỷ Phú 3D – Vì Một Việt Nam Thịnh Vượng",
+  "short_name": "Cờ Tỷ Phú 3D",
+  "description": "Board game Cờ Tỷ Phú 3D 32 ô Việt Nam chơi online cùng bạn bè có Voice Chat 4 người.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#a9dcf7",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

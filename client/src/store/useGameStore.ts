@@ -1,0 +1,299 @@
+import { create } from 'zustand';
+import { gameClient } from '../services/signalrClient';
+import { voiceService } from '../services/voiceService';
+import { soundService } from '../services/soundService';
+import type { GameEvent, GameStateDto, HouseRules } from '../types/game';
+
+export interface DrawnCardPopup {
+  deck: string;
+  title: string;
+  description: string;
+  chosenIndex: number;
+  cardCount: number;
+}
+
+interface FloatingEmoji {
+  id: number;
+  playerId: string;
+  emoji: string;
+}
+
+interface GameStore {
+  connected: boolean;
+  playerName: string;
+  playerId: string | null;
+  sessionId: string | null;
+  roomCode: string | null;
+  gameState: GameStateDto | null;
+  eventLog: GameEvent[];
+  errorToast: string | null;
+  emojis: FloatingEmoji[];
+  drawnCard: DrawnCardPopup | null;
+  soundEnabled: boolean;
+  bgmEnabled: boolean;
+  rollSeq: number;
+
+  // Voice Chat state
+  voiceJoined: boolean;
+  voiceMicMuted: boolean;
+  voiceDeafened: boolean;
+  voicePeers: string[];
+  voiceMutedByMe: Record<string, boolean>;
+  remoteMutedMap: Record<string, boolean>;
+  speakingMap: Record<string, boolean>;
+
+  setPlayerName: (name: string) => void;
+  clearError: () => void;
+  dismissCard: () => void;
+  toggleSound: () => void;
+  toggleBgm: () => void;
+  initListeners: () => void;
+  tryAutoReconnect: () => Promise<void>;
+  createRoom: () => Promise<void>;
+  joinRoom: (code: string) => Promise<void>;
+  leaveLocal: () => void;
+  action: (method: string, ...args: unknown[]) => Promise<void>;
+  updateSettings: (rules: HouseRules) => Promise<void>;
+  toggleVoiceJoin: () => Promise<void>;
+  toggleVoiceMic: () => Promise<void>;
+  toggleVoiceDeafen: () => void;
+  toggleMutePeer: (peerId: string) => void;
+}
+
+const SS_KEY = 'cotyphu_session_v1';
+
+function saveSession(data: { roomCode: string; playerId: string; sessionId: string; playerName: string }) {
+  sessionStorage.setItem(SS_KEY, JSON.stringify(data));
+}
+
+function loadSession(): { roomCode: string; playerId: string; sessionId: string; playerName: string } | null {
+  try {
+    const raw = sessionStorage.getItem(SS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+let listenersBound = false;
+let emojiCounter = 1;
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  connected: false,
+  playerName: loadSession()?.playerName ?? '',
+  playerId: null,
+  sessionId: null,
+  roomCode: null,
+  gameState: null,
+  eventLog: [],
+  errorToast: null,
+  emojis: [],
+  drawnCard: null,
+  soundEnabled: true,
+  bgmEnabled: true,
+  rollSeq: 0,
+
+  voiceJoined: false,
+  voiceMicMuted: true,
+  voiceDeafened: false,
+  voicePeers: [],
+  voiceMutedByMe: {},
+  remoteMutedMap: {},
+  speakingMap: {},
+
+  setPlayerName: (name) => set({ playerName: name }),
+  clearError: () => set({ errorToast: null }),
+  dismissCard: () => set({ drawnCard: null }),
+  toggleSound: () =>
+    set((s) => {
+      const next = !s.soundEnabled;
+      soundService.enabled = next;
+      return { soundEnabled: next };
+    }),
+  toggleBgm: () =>
+    set((s) => {
+      const next = !s.bgmEnabled;
+      soundService.setBgmEnabled(next);
+      return { bgmEnabled: next };
+    }),
+
+  initListeners: () => {
+    if (listenersBound) return;
+    listenersBound = true;
+
+    voiceService.bindSignaling();
+    voiceService.onSpeakingChange = (speakingMap) => {
+      soundService.setVoiceDucking(Object.values(speakingMap).some(Boolean));
+      set({ speakingMap });
+    };
+    voiceService.onVoiceStateChange = (vs) =>
+      set({
+        voiceJoined: vs.joined,
+        voiceMicMuted: vs.micMuted,
+        voiceDeafened: vs.deafened,
+        voicePeers: vs.peerIds,
+        voiceMutedByMe: vs.mutedPeers,
+      });
+    voiceService.onWarning = (message) => {
+      set({ errorToast: message });
+      setTimeout(() => {
+        if (get().errorToast === message) set({ errorToast: null });
+      }, 4000);
+    };
+
+    gameClient.onVoiceMuteUpdated = ({ playerId, isMuted }) =>
+      set((s) => ({ remoteMutedMap: { ...s.remoteMutedMap, [playerId]: isMuted } }));
+
+    gameClient.onConnectionChange = (connected) => set({ connected });
+    gameClient.onStateUpdated = (state) => set({ gameState: state, roomCode: state.roomCode });
+    gameClient.onEvents = (events) => {
+      for (const ev of events) {
+        if (ev.type === 'DiceRolled') {
+          soundService.playDiceRoll();
+          set((s) => ({ rollSeq: s.rollSeq + 1 }));
+        } else if (ev.type === 'PassedStart' || ev.type === 'MoneyGained') soundService.playCashGain();
+        else if (ev.type === 'PropertyBought' || ev.type === 'FloorUpgraded') soundService.playBuild();
+        else if (ev.type === 'FeePaid' || ev.type === 'TaxPaid') soundService.playCashPay();
+        else if (ev.type === 'PlayerJailed') soundService.playJail();
+        else if (ev.type === 'GameOver') soundService.playVictory();
+        else if (ev.type === 'CardDrawn' && ev.data) {
+          soundService.playCard();
+          const card: DrawnCardPopup = {
+            deck: String(ev.data.deck ?? 'Chance'),
+            title: String(ev.data.title ?? 'Thẻ bài'),
+            description: String(ev.data.description ?? ev.message),
+            chosenIndex: Number(ev.data.chosenIndex ?? 0),
+            cardCount: Number(ev.data.cardCount ?? 16),
+          };
+          set({ drawnCard: card });
+          window.setTimeout(() => {
+            if (get().drawnCard === card) set({ drawnCard: null });
+          }, 6000);
+        }
+      }
+      set((s) => ({ eventLog: [...events.reverse(), ...s.eventLog].slice(0, 25) }));
+    };
+    gameClient.onError = (message) => {
+      set({ errorToast: message });
+      setTimeout(() => {
+        if (get().errorToast === message) set({ errorToast: null });
+      }, 3500);
+    };
+    gameClient.onEmoji = ({ playerId, emoji }) => {
+      const id = emojiCounter++;
+      set((s) => ({ emojis: [...s.emojis, { id, playerId, emoji }] }));
+      setTimeout(() => set((s) => ({ emojis: s.emojis.filter((e) => e.id !== id) })), 2200);
+    };
+    gameClient.onReconnected = () => {
+      void get().tryAutoReconnect();
+    };
+  },
+
+  tryAutoReconnect: async () => {
+    const saved = loadSession();
+    if (!saved) return;
+    try {
+      const res = await gameClient.joinRoom(saved.roomCode, saved.playerName, 'avatar1', saved.sessionId);
+      if (res.success && res.state && res.playerId && res.roomCode && res.sessionId) {
+        set({
+          playerName: saved.playerName,
+          playerId: res.playerId,
+          sessionId: res.sessionId,
+          roomCode: res.roomCode,
+          gameState: res.state,
+        });
+      }
+    } catch {
+      // Server có thể đã restart, bỏ qua session cũ
+      sessionStorage.removeItem(SS_KEY);
+    }
+  },
+
+  createRoom: async () => {
+    const name = get().playerName.trim() || 'Chủ phòng';
+    try {
+      const res = await gameClient.createRoom(name);
+      if (!res.success || !res.roomCode || !res.playerId || !res.sessionId || !res.state) {
+        set({ errorToast: res.error ?? 'Không tạo được phòng.' });
+        return;
+      }
+      saveSession({ roomCode: res.roomCode, playerId: res.playerId, sessionId: res.sessionId, playerName: name });
+      set({
+        playerName: name,
+        roomCode: res.roomCode,
+        playerId: res.playerId,
+        sessionId: res.sessionId,
+        gameState: res.state,
+        eventLog: [],
+      });
+    } catch {
+      set({ errorToast: 'Không kết nối được Server C# (http://localhost:5000).' });
+    }
+  },
+
+  joinRoom: async (code) => {
+    const name = get().playerName.trim() || 'Người chơi';
+    try {
+      const res = await gameClient.joinRoom(code.trim(), name);
+      if (!res.success || !res.roomCode || !res.playerId || !res.sessionId || !res.state) {
+        set({ errorToast: res.error ?? 'Không vào được phòng.' });
+        return;
+      }
+      saveSession({ roomCode: res.roomCode, playerId: res.playerId, sessionId: res.sessionId, playerName: name });
+      set({
+        playerName: name,
+        roomCode: res.roomCode,
+        playerId: res.playerId,
+        sessionId: res.sessionId,
+        gameState: res.state,
+        eventLog: [],
+      });
+    } catch {
+      set({ errorToast: 'Không kết nối được Server C# (http://localhost:5000).' });
+    }
+  },
+
+  leaveLocal: () => {
+    void voiceService.leave();
+    sessionStorage.removeItem(SS_KEY);
+    set({ roomCode: null, playerId: null, sessionId: null, gameState: null, eventLog: [] });
+  },
+
+  action: async (method, ...args) => {
+    try {
+      await gameClient.invoke(method, ...args);
+    } catch {
+      set({ errorToast: 'Mất kết nối tới server.' });
+    }
+  },
+
+  updateSettings: async (rules) => {
+    try {
+      await gameClient.updateSettings(rules);
+    } catch {
+      set({ errorToast: 'Không cập nhật được luật.' });
+    }
+  },
+
+  toggleVoiceJoin: async () => {
+    const { voiceJoined, playerId } = get();
+    if (!playerId) return;
+    if (voiceJoined) {
+      await voiceService.leave();
+    } else {
+      await voiceService.join(playerId);
+    }
+  },
+
+  toggleVoiceMic: async () => {
+    await voiceService.toggleMic();
+  },
+
+  toggleVoiceDeafen: () => {
+    voiceService.toggleDeafen();
+  },
+
+  toggleMutePeer: (peerId) => {
+    voiceService.toggleMutePeer(peerId);
+  },
+}));

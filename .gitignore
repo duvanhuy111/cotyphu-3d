@@ -1,0 +1,15 @@
+# Node / Frontend
+node_modules/
+dist/
+.env
+.env.local
+
+# .NET / C#
+bin/
+obj/
+.vs/
+*.user
+
+# Tài liệu tạm
+TaiLieu/_build/node_modules/
+TaiLieu/_build/banco.jpg
