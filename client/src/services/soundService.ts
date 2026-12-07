@@ -32,6 +32,11 @@ class SoundService {
   public bgmEnabled = true;
   public voiceAnnouncerEnabled = true;
 
+  constructor() {
+    // Nạp sớm danh sách giọng để lần đọc đầu tiên đã biết máy có giọng Việt hay không
+    if (typeof window !== 'undefined') this.loadVoices();
+  }
+
   private ensureCtx(): AudioContext | null {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
@@ -69,9 +74,18 @@ class SoundService {
     else if (!on && this.bgmRunning) this.stopBgmLoop();
   }
 
-  /** WAV im lặng rất ngắn, dùng để "mở khóa" thẻ <audio> trong lúc người dùng chạm. */
-  private static readonly SILENT_WAV =
-    'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  /** WAV im lặng 0.1 giây, dùng để "mở khóa" thẻ <audio> trong lúc người dùng chạm. */
+  private static silentWavUrl(): string {
+    const n = 800;
+    const v = new DataView(new ArrayBuffer(44 + n));
+    const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+  }
   private speechUnlocked = false;
 
   /**
@@ -87,14 +101,14 @@ class SoundService {
         u.volume = 0;
         u.lang = 'vi-VN';
         window.speechSynthesis.speak(u);
-        if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
+        this.loadVoices();
       }
     } catch {
       // bỏ qua
     }
     try {
       // Tạo sẵn 1 thẻ audio đã mở khóa, sau này chỉ đổi src để đọc giọng online
-      const audio = new Audio(SoundService.SILENT_WAV);
+      const audio = new Audio(SoundService.silentWavUrl());
       audio.volume = 0;
       void audio.play().then(() => { audio.volume = 0.95; }).catch(() => {});
       this.fallbackAudio = audio;
@@ -288,6 +302,19 @@ class SoundService {
   private viVoice: SpeechSynthesisVoice | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
 
+  private voicesListening = false;
+  /** Nạp danh sách giọng (bất đồng bộ trên Chrome / điện thoại) và theo dõi khi danh sách thay đổi. */
+  private loadVoices() {
+    if (!('speechSynthesis' in window)) return;
+    if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
+    if (!this.voicesListening) {
+      this.voicesListening = true;
+      window.speechSynthesis.addEventListener('voiceschanged', () => {
+        this.viVoice = this.pickVietnameseVoice();
+      });
+    }
+  }
+
   /** Chọn giọng tiếng Việt tốt nhất có trên máy (ưu tiên Google / Microsoft Neural). */
   private pickVietnameseVoice(): SpeechSynthesisVoice | null {
     const voices = window.speechSynthesis.getVoices();
@@ -330,21 +357,16 @@ class SoundService {
     }
     try {
       const synth = window.speechSynthesis;
-      if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
-      const voicesLoaded = synth.getVoices().length > 0;
+      this.loadVoices();
       if (!this.viVoice) {
-        // Danh sách giọng nạp bất đồng bộ: lần sau sẽ có
-        synth.addEventListener('voiceschanged', () => (this.viVoice = this.pickVietnameseVoice()), { once: true });
-        // Máy đã nạp xong danh sách mà không có giọng Việt (vd Chrome/Windows) -> đọc online.
-        // Điện thoại thường trả danh sách rỗng lúc đầu: vẫn đọc với lang vi-VN để máy tự chọn giọng.
-        if (voicesLoaded) {
-          this.speakViaOnlineTts(text);
-          return;
-        }
+        // Máy KHÔNG có giọng tiếng Việt (hoặc danh sách giọng chưa nạp xong):
+        // đọc bằng giọng Việt online, tuyệt đối không để máy đọc bằng giọng Anh.
+        this.speakViaOnlineTts(text);
+        return;
       }
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
-      if (this.viVoice) utter.voice = this.viVoice;
+      utter.voice = this.viVoice;
       utter.rate = mood === 'lucky' ? 1.05 : mood === 'unlucky' ? 0.95 : 1.0;
       utter.pitch = mood === 'lucky' ? 1.1 : mood === 'unlucky' ? 0.92 : 1.0;
       utter.volume = 0.95;
