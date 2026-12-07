@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -145,20 +145,22 @@ function SmartCameraRig({
   );
 }
 
-export function BoardScene({
+export const BoardScene = memo(function BoardScene({
   gameState,
   myPlayerId,
   resetCameraCount,
   autoFollowCamera,
   rollSeq,
-  moneyTransfers,
+  moneyTransfers = [],
   onSelectTile,
 }: BoardSceneProps) {
-  const ownershipByTile: Record<number, OwnershipDto> = Object.fromEntries(
-    gameState.ownerships.map((o) => [o.tileId, o])
+  const ownershipByTile: Record<number, OwnershipDto> = useMemo(
+    () => Object.fromEntries(gameState.ownerships.map((o) => [o.tileId, o])),
+    [gameState.ownerships]
   );
-  const playerColors: Record<string, string> = Object.fromEntries(
-    gameState.players.map((p, idx) => [p.id, getCharacterForSlot(idx).color])
+  const playerColors: Record<string, string> = useMemo(
+    () => Object.fromEntries(gameState.players.map((p, idx) => [p.id, getCharacterForSlot(idx).color])),
+    [gameState.players]
   );
 
   const me = gameState.players.find((p) => p.id === myPlayerId);
@@ -167,11 +169,14 @@ export function BoardScene({
   const canBusSelect = isMyTurn && gameState.phase === 'WaitBus';
   const showStepNumbers = gameState.phase === 'WaitRoll' && !currentPlayer?.inJail;
 
-  const activePlayers = gameState.players.filter((p) => !p.isBankrupt);
-  const playersByTile: Record<number, string[]> = {};
-  for (const p of activePlayers) {
-    (playersByTile[p.position] ??= []).push(p.id);
-  }
+  const { activePlayers, playersByTile } = useMemo(() => {
+    const active = gameState.players.filter((p) => !p.isBankrupt);
+    const byTile: Record<number, string[]> = {};
+    for (const p of active) {
+      (byTile[p.position] ??= []).push(p.id);
+    }
+    return { activePlayers: active, playersByTile: byTile };
+  }, [gameState.players]);
 
   return (
     <div
@@ -262,4 +267,4 @@ export function BoardScene({
       </Canvas>
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { CardFanModal } from './components/CardFanModal';
 import { getCharacterForSlot, TILE_MAP } from './data/boardTiles';
 import { BoardScene } from './scene/BoardScene';
@@ -30,6 +30,78 @@ function calcNetWorth(player: PlayerDto, ownerships: OwnershipDto[]): number {
 }
 
 /**
+ * Thanh đếm ngược lượt tách riêng để KHÔNG làm re-render cả App và 3D BoardScene mỗi 400ms!
+ */
+function TurnProgressBar({
+  deadlineUtc,
+  totalSeconds,
+}: {
+  deadlineUtc?: string | null;
+  totalSeconds: number;
+}) {
+  const [pct, setPct] = useState(100);
+
+  useEffect(() => {
+    if (!deadlineUtc) {
+      setPct(100);
+      return;
+    }
+    const totalMs = (totalSeconds || 45) * 1000;
+    const tick = () => {
+      const remain = Math.max(0, new Date(deadlineUtc).getTime() - Date.now());
+      setPct((remain / totalMs) * 100);
+    };
+    tick();
+    const id = window.setInterval(tick, 400);
+    return () => window.clearInterval(id);
+  }, [deadlineUtc, totalSeconds]);
+
+  return (
+    <div className="w-full h-1 bg-slate-800">
+      <div
+        className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-400"
+        style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Bảo vệ khung 3D: nếu trình duyệt/WebGL gặp lỗi tạm thời, không làm trắng màn hình cả HUD.
+ */
+class SceneErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Lỗi đồ họa 3D' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className="w-full h-full flex flex-col items-center justify-center text-white p-6 text-center gap-3"
+          style={{ background: 'radial-gradient(ellipse at 50% 42%, #432b85 0%, #241957 52%, #110b2e 100%)' }}
+        >
+          <div className="text-lg font-black text-amber-300">⚠️ Khung 3D tạm gặp sự cố</div>
+          <div className="text-xs text-slate-300 max-w-xs">{this.state.message}</div>
+          <button
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs cursor-pointer shadow"
+          >
+            🔄 Tải lại bàn cờ 3D
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/**
  * Thẻ người chơi 4 góc siêu gọn (phong cách ZingPlay Ảnh 2):
  * Mỏng, nền kính tối sang trọng, hiện cả Tiền mặt + Tổng tài sản + thanh đếm ngược lượt!
  */
@@ -39,7 +111,8 @@ function PlayerCornerCard({
   slotIndex,
   isMe,
   isActive,
-  turnProgressPct,
+  turnDeadlineUtc,
+  turnTimeoutSeconds,
   isSpeaking,
   isPeerInVoice,
   isMutedByMe,
@@ -53,7 +126,8 @@ function PlayerCornerCard({
   slotIndex: number;
   isMe: boolean;
   isActive: boolean;
-  turnProgressPct: number;
+  turnDeadlineUtc?: string | null;
+  turnTimeoutSeconds: number;
   isSpeaking: boolean;
   isPeerInVoice: boolean;
   isMutedByMe: boolean;
@@ -134,14 +208,9 @@ function PlayerCornerCard({
           </div>
         </div>
 
-        {/* Thanh đếm ngược lượt siêu mỏng */}
+        {/* Thanh đếm ngược lượt siêu mỏng (tách component riêng để không re-render 3D) */}
         {isActive && (
-          <div className="w-full h-1 bg-slate-800">
-            <div
-              className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-500"
-              style={{ width: `${Math.max(0, Math.min(100, turnProgressPct))}%` }}
-            />
-          </div>
+          <TurnProgressBar deadlineUtc={turnDeadlineUtc} totalSeconds={turnTimeoutSeconds} />
         )}
       </div>
 
@@ -167,6 +236,7 @@ export default function App() {
     drawnCard,
     soundEnabled,
     bgmEnabled,
+    voiceAnnouncerEnabled,
     autoFollowCamera,
     rollSeq,
     moneyTransfers,
@@ -182,6 +252,7 @@ export default function App() {
     dismissCard,
     toggleSound,
     toggleBgm,
+    toggleVoiceAnnouncer,
     toggleAutoFollowCamera,
     initListeners,
     tryAutoReconnect,
@@ -208,7 +279,6 @@ export default function App() {
   const [showExitMenu, setShowExitMenu] = useState(false);
   const [inspectedTileId, setInspectedTileId] = useState<number | null>(null);
   const [resetCamCount, setResetCamCount] = useState(0);
-  const [turnProgressPct, setTurnProgressPct] = useState(100);
   const [bannerVisible, setBannerVisible] = useState(false);
   const [showIosTip, setShowIosTip] = useState(() => {
     const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -235,19 +305,6 @@ export default function App() {
     return () => window.removeEventListener('pointerdown', unlock);
   }, [initListeners, tryAutoReconnect]);
 
-  // Thanh đếm ngược thời gian lượt mượt cho thẻ người đang đi
-  useEffect(() => {
-    if (!gameState?.turnDeadlineUtc) return;
-    const totalMs = (gameState.rules.turnTimeoutSeconds || 45) * 1000;
-    const tick = () => {
-      const remain = Math.max(0, new Date(gameState.turnDeadlineUtc!).getTime() - Date.now());
-      setTurnProgressPct((remain / totalMs) * 100);
-    };
-    tick();
-    const id = window.setInterval(tick, 400);
-    return () => window.clearInterval(id);
-  }, [gameState?.turnDeadlineUtc, gameState?.rules.turnTimeoutSeconds]);
-
   // Toast sự kiện mảnh tự ẩn sau 2.8 giây (không chắn giữa trên mãi)
   const latestEventMsg = eventLog[0]?.message;
   useEffect(() => {
@@ -261,6 +318,20 @@ export default function App() {
     if (!gameState) return {};
     return Object.fromEntries(gameState.players.map((p) => [p.id, calcNetWorth(p, gameState.ownerships)]));
   }, [gameState]);
+
+  const handleSelectTile3D = useCallback(
+    (tileId: number) => {
+      const st = useGameStore.getState().gameState;
+      const myId = useGameStore.getState().playerId;
+      const mePlayer = st?.players.find((p) => p.id === myId);
+      if (st && st.currentPlayerId === myId && st.phase === 'WaitBus' && mePlayer && tileId !== mePlayer.position) {
+        void action('BusTravel', tileId);
+        return;
+      }
+      setInspectedTileId(tileId);
+    },
+    [action]
+  );
 
   // 1. SẢNH CHỜ (Nền Đêm Lễ Hội sang trọng)
   if (!gameState) {
@@ -522,26 +593,20 @@ export default function App() {
   const inspectedTile = inspectedTileId ? TILE_MAP[inspectedTileId] : null;
   const inspectedOwn = inspectedTileId ? ownershipByTile[inspectedTileId] : undefined;
 
-  const handleSelectTile3D = (tileId: number) => {
-    if (isMyTurn && gameState.phase === 'WaitBus' && me && tileId !== me.position) {
-      void action('BusTravel', tileId);
-      return;
-    }
-    setInspectedTileId(tileId);
-  };
-
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none">
       {/* Bàn cờ 3D Đêm Lễ Hội + Camera sát + Tự động bám nhân vật + Hiệu ứng tiền bay */}
-      <BoardScene
-        gameState={gameState}
-        myPlayerId={playerId}
-        resetCameraCount={resetCamCount}
-        autoFollowCamera={autoFollowCamera}
-        rollSeq={rollSeq}
-        moneyTransfers={moneyTransfers}
-        onSelectTile={handleSelectTile3D}
-      />
+      <SceneErrorBoundary>
+        <BoardScene
+          gameState={gameState}
+          myPlayerId={playerId}
+          resetCameraCount={resetCamCount}
+          autoFollowCamera={autoFollowCamera}
+          rollSeq={rollSeq}
+          moneyTransfers={moneyTransfers}
+          onSelectTile={handleSelectTile3D}
+        />
+      </SceneErrorBoundary>
 
       {/* 4 THẺ NGƯỜI CHƠI MỎNG GỌN Ở 4 GÓC */}
       {gameState.players.map((p, idx) => (
@@ -552,7 +617,8 @@ export default function App() {
           slotIndex={idx}
           isMe={p.id === playerId}
           isActive={p.id === gameState.currentPlayerId}
-          turnProgressPct={turnProgressPct}
+          turnDeadlineUtc={gameState.turnDeadlineUtc}
+          turnTimeoutSeconds={gameState.rules.turnTimeoutSeconds || 45}
           isSpeaking={Boolean(speakingMap[p.id])}
           isPeerInVoice={voicePeers.includes(p.id)}
           isMutedByMe={Boolean(voiceMutedByMe[p.id])}
@@ -677,6 +743,15 @@ export default function App() {
           >
             <span>🔔 Hiệu ứng</span>
             <span className={soundEnabled ? 'text-emerald-400' : 'text-slate-400'}>{soundEnabled ? 'BẬT' : 'TẮT'}</span>
+          </button>
+          <button
+            onClick={toggleVoiceAnnouncer}
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
+          >
+            <span>🗣️ Giọng đọc</span>
+            <span className={voiceAnnouncerEnabled ? 'text-emerald-400' : 'text-slate-400'}>
+              {voiceAnnouncerEnabled ? 'BẬT' : 'TẮT'}
+            </span>
           </button>
           <button
             onClick={() => { toggleFullscreen(); setShowMenu(false); }}

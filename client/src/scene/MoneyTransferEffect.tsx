@@ -78,8 +78,9 @@ function FlyingBundle({
 /**
  * Hiệu ứng đàn xấp tiền xanh bay vòng cung 3D khi qua Xuất Phát, mua đất, xây tầng hoặc trả phí tham quan!
  */
-export function MoneyTransferEffect({ transfers }: MoneyTransferEffectProps) {
+export function MoneyTransferEffect({ transfers = [] }: MoneyTransferEffectProps) {
   const billMaterials = useMemo(() => getSharedBillMaterials(), []);
+  if (!Array.isArray(transfers) || transfers.length === 0) return null;
 
   return (
     <group>

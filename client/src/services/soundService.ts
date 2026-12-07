@@ -30,6 +30,7 @@ class SoundService {
 
   public enabled = true;
   public bgmEnabled = true;
+  public voiceAnnouncerEnabled = true;
 
   private ensureCtx(): AudioContext | null {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -206,6 +207,58 @@ class SoundService {
     [523, 659, 784, 1046, 784, 1046].forEach((f, i) => {
       this.tone(f, i * 0.12, i === 5 ? 0.45 : 0.14, 'triangle', 0.16);
     });
+  }
+
+  /** Nhạc chúc mừng tươi vui khi vào ô may mắn / thẻ tốt */
+  playLuckyFanfare() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f, i * 0.085, i === 3 ? 0.35 : 0.14, 'triangle', 0.16);
+    });
+  }
+
+  /** Nhạc "toang" tiếc nuối kiểu sad trombone (wah-wah-wah-waaaah) khi vào ô xui / mất tiền */
+  playUnluckyTrombone() {
+    this.tone(392.0, 0, 0.18, 'sawtooth', 0.09, 370);
+    this.tone(369.99, 0.2, 0.18, 'sawtooth', 0.09, 349);
+    this.tone(349.23, 0.4, 0.18, 'sawtooth', 0.09, 330);
+    this.tone(329.63, 0.6, 0.42, 'sawtooth', 0.09, 277);
+  }
+
+  /** Nhạc kèn hào hứng khi vào Bến Xe (Ô 17) */
+  playBusJingle() {
+    this.tone(440, 0, 0.1, 'triangle', 0.14);
+    this.tone(554.37, 0.11, 0.1, 'triangle', 0.14);
+    this.tone(659.25, 0.22, 0.25, 'triangle', 0.15);
+  }
+
+  /** Nhạc nhẹ nhàng an toàn (Thăm tù Ô 25) */
+  playSafeChime() {
+    this.tone(587.33, 0, 0.14, 'sine', 0.12);
+    this.tone(880, 0.12, 0.22, 'sine', 0.12);
+  }
+
+  /**
+   * Đọc giọng nói Tiếng Việt chúc mừng / tiếc nuối theo đúng ý nghĩa ô & thẻ vừa vào.
+   */
+  speakVietnamese(text: string, mood: 'lucky' | 'unlucky' | 'neutral' = 'neutral') {
+    if (!this.voiceAnnouncerEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'vi-VN';
+      utter.rate = mood === 'lucky' ? 1.08 : mood === 'unlucky' ? 0.96 : 1.02;
+      utter.pitch = mood === 'lucky' ? 1.15 : mood === 'unlucky' ? 0.88 : 1.0;
+      utter.volume = 0.95;
+
+      const voices = synth.getVoices();
+      const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+      if (viVoice) utter.voice = viVoice;
+
+      synth.speak(utter);
+    } catch {
+      // Bỏ qua nếu trình duyệt không hỗ trợ SpeechSynthesis
+    }
   }
 }
 

@@ -1,9 +1,10 @@
 import { create } from 'zustand';
+import { TILE_MAP } from '../data/boardTiles';
 import { gameClient } from '../services/signalrClient';
 import { voiceService } from '../services/voiceService';
 import { soundService } from '../services/soundService';
 import type { MoneyTransferAnim } from '../scene/MoneyTransferEffect';
-import type { GameEvent, GameStateDto, HouseRules } from '../types/game';
+import { formatMoney, type GameEvent, type GameStateDto, type HouseRules } from '../types/game';
 
 export interface DrawnCardPopup {
   deck: string;
@@ -32,6 +33,7 @@ interface GameStore {
   drawnCard: DrawnCardPopup | null;
   soundEnabled: boolean;
   bgmEnabled: boolean;
+  voiceAnnouncerEnabled: boolean;
   autoFollowCamera: boolean;
   rollSeq: number;
   moneyTransfers: MoneyTransferAnim[];
@@ -51,6 +53,7 @@ interface GameStore {
   dismissCard: () => void;
   toggleSound: () => void;
   toggleBgm: () => void;
+  toggleVoiceAnnouncer: () => void;
   toggleAutoFollowCamera: () => void;
   initListeners: () => void;
   tryAutoReconnect: () => Promise<void>;
@@ -97,6 +100,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   drawnCard: null,
   soundEnabled: true,
   bgmEnabled: true,
+  voiceAnnouncerEnabled: true,
   autoFollowCamera: true,
   rollSeq: 0,
   moneyTransfers: [],
@@ -124,6 +128,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const next = !s.bgmEnabled;
       soundService.setBgmEnabled(next);
       return { bgmEnabled: next };
+    }),
+  toggleVoiceAnnouncer: () =>
+    set((s) => {
+      const next = !s.voiceAnnouncerEnabled;
+      soundService.voiceAnnouncerEnabled = next;
+      return { voiceAnnouncerEnabled: next };
     }),
   toggleAutoFollowCamera: () => set((s) => ({ autoFollowCamera: !s.autoFollowCamera })),
 
@@ -173,44 +183,122 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }, 1800);
       };
 
+      // Xác định câu đọc giọng nói tiếng Việt phù hợp nhất với sự kiện chính trong lượt
+      let spokenText: string | null = null;
+      let spokenMood: 'lucky' | 'unlucky' | 'neutral' = 'neutral';
+
       for (const ev of events) {
         const d = ev.data ?? {};
         if (ev.type === 'DiceRolled') {
           soundService.playDiceRoll();
           set((s) => ({ rollSeq: s.rollSeq + 1 }));
-        } else if (ev.type === 'PassedStart' || ev.type === 'MoneyGained' || ev.type === 'CollectedFromAll') {
-          soundService.playCashGain();
+          if (d.isDouble) {
+            spokenText = 'Tuyệt vời! Đổ đôi rồi, chúc mừng bạn được thêm lượt!';
+            spokenMood = 'lucky';
+          }
+        } else if (ev.type === 'PlayerMoved') {
+          const toTile = TILE_MAP[Number(d.to ?? 0)];
+          if (toTile?.id === 25) {
+            soundService.playSafeChime();
+            spokenText = 'May quá, chỉ là ghé thăm tù thôi, an toàn tuyệt đối!';
+            spokenMood = 'lucky';
+          }
+        } else if (ev.type === 'PassedStart') {
+          soundService.playLuckyFanfare();
           const to = slotOf(d.playerId);
-          if (to >= 0) spawnTransfer('bank', to, Number(d.amount ?? 2000));
+          const amt = Number(d.amount ?? 2000);
+          if (to >= 0) spawnTransfer('bank', to, amt);
+          spokenText = `Chúc mừng! Đi qua ô Xuất Phát, nhận ngay ${formatMoney(amt)}!`;
+          spokenMood = 'lucky';
+        } else if (ev.type === 'MoneyGained' || ev.type === 'CollectedFromAll') {
+          soundService.playLuckyFanfare();
+          const to = slotOf(d.playerId);
+          const amt = Number(d.amount ?? 1000);
+          if (to >= 0) spawnTransfer('bank', to, amt);
+        } else if (ev.type === 'BusSelectStarted') {
+          soundService.playBusJingle();
+          spokenText = 'Chúc mừng! Bạn vào Bến Xe rồi, hãy chọn ô bất kỳ để bay tới nhé!';
+          spokenMood = 'lucky';
         } else if (ev.type === 'PropertyBought') {
-          soundService.playBuild();
+          soundService.playLuckyFanfare();
           const from = slotOf(d.playerId);
           const tileId = Number(d.tileId ?? 0);
+          const tName = TILE_MAP[tileId]?.name ?? 'ô đất mới';
           if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, Number(d.price ?? 3000));
+          spokenText = `Chúc mừng! Đã sở hữu thành công ${tName}!`;
+          spokenMood = 'lucky';
         } else if (ev.type === 'FloorUpgraded') {
-          soundService.playBuild();
+          soundService.playLuckyFanfare();
           const from = slotOf(d.playerId);
           const tileId = Number(d.tileId ?? 0);
+          const tName = TILE_MAP[tileId]?.name ?? 'địa danh';
           if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, 1000);
+          spokenText = `Quá đỉnh! Đã nâng lên tầng ${d.floors ?? 2} tại ${tName}!`;
+          spokenMood = 'lucky';
         } else if (ev.type === 'FeePaid' || ev.type === 'MoneyStolen') {
-          soundService.playCashPay();
+          soundService.playUnluckyTrombone();
           const from = slotOf(d.from);
           const to = slotOf(d.to);
-          if (from >= 0 && to >= 0) spawnTransfer(from, to, Number(d.amount ?? 1000));
+          const amt = Number(d.amount ?? 1000);
+          if (from >= 0 && to >= 0) spawnTransfer(from, to, amt);
+          spokenText = `Ôi tiếc quá! ${ev.message}`;
+          spokenMood = 'unlucky';
         } else if (ev.type === 'TaxPaid') {
-          soundService.playCashPay();
+          soundService.playUnluckyTrombone();
           const from = slotOf(d.playerId);
-          if (from >= 0) spawnTransfer(from, 'bank', Number(d.amount ?? 1000));
+          const amt = Number(d.amount ?? 1000);
+          if (from >= 0) spawnTransfer(from, 'bank', amt);
+          spokenText = `Tiếc quá đi mất! Phải nộp ${formatMoney(amt)} tiền thuế rồi!`;
+          spokenMood = 'unlucky';
+        } else if (ev.type === 'InsufficientFunds') {
+          soundService.playUnluckyTrombone();
+          spokenText = 'Ôi toang rồi! Không đủ tiền mặt, hãy cầm cố hoặc bán bớt tầng nhé!';
+          spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerJailed') {
-          soundService.playJail();
+          soundService.playUnluckyTrombone();
+          spokenText = 'Ôi xui quá! Bị đưa vào tù rồi, phải nghỉ hai lượt đi nhé!';
+          spokenMood = 'unlucky';
+        } else if (ev.type === 'PlayerBankrupt') {
+          soundService.playUnluckyTrombone();
+          spokenText = `Thật đáng tiếc! ${ev.message}`;
+          spokenMood = 'unlucky';
+        } else if (ev.type === 'ShieldUsed') {
+          soundService.playLuckyFanfare();
+          spokenText = 'Quá may mắn! Khiên bảo vệ đã giúp bạn miễn phí tham quan!';
+          spokenMood = 'lucky';
         } else if (ev.type === 'GameOver') {
           soundService.playVictory();
+          spokenText = `Chúc mừng chiến thắng! ${ev.message}`;
+          spokenMood = 'lucky';
         } else if (ev.type === 'CardDrawn' && ev.data) {
-          soundService.playCard();
+          const title = String(ev.data.title ?? 'Thẻ bài');
+          const description = String(ev.data.description ?? ev.message);
+          const descLower = `${title} ${description}`.toLowerCase();
+          const isUnluckyCard =
+            descLower.includes('nộp') ||
+            descLower.includes('phạt') ||
+            descLower.includes('vào tù') ||
+            descLower.includes('trả ') ||
+            descLower.includes('lùi') ||
+            descLower.includes('đóng phí') ||
+            descLower.includes('đóng quỹ') ||
+            descLower.includes('chi phí') ||
+            descLower.includes('bao cả hội');
+
+          if (isUnluckyCard) {
+            soundService.playUnluckyTrombone();
+            spokenText = `Ôi tiếc quá! ${title}. ${description}`;
+            spokenMood = 'unlucky';
+          } else {
+            soundService.playLuckyFanfare();
+            spokenText = `Chúc mừng may mắn! ${title}. ${description}`;
+            spokenMood = 'lucky';
+          }
+
           const card: DrawnCardPopup = {
             deck: String(ev.data.deck ?? 'Chance'),
-            title: String(ev.data.title ?? 'Thẻ bài'),
-            description: String(ev.data.description ?? ev.message),
+            title,
+            description,
             chosenIndex: Number(ev.data.chosenIndex ?? 0),
             cardCount: Number(ev.data.cardCount ?? 16),
           };
@@ -220,6 +308,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }, 6000);
         }
       }
+
+      if (spokenText) {
+        soundService.speakVietnamese(spokenText, spokenMood);
+      }
+
       set((s) => ({ eventLog: [...events.reverse(), ...s.eventLog].slice(0, 25) }));
     };
     gameClient.onError = (message) => {
