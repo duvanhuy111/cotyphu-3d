@@ -202,6 +202,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       // Xác định câu đọc giọng nói tiếng Việt phù hợp nhất với sự kiện chính trong lượt
       let spokenText: string | null = null;
       let spokenMood: 'lucky' | 'unlucky' | 'neutral' = 'neutral';
+      // Câu đọc thuộc về người chơi nào (chỉ máy của người đó mới đọc); 'all' = mọi người cùng nghe
+      let spokenFor: string | null = null;
+      const turnPlayerId = get().gameState?.currentPlayerId ?? null;
 
       let pendingDicePath = false;
       for (const ev of events) {
@@ -212,6 +215,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           set((s) => ({ rollSeq: s.rollSeq + 1 }));
           if (d.isDouble) {
             spokenText = 'Tuyệt vời! Đổ đôi rồi, chúc mừng bạn được thêm lượt!';
+            spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
           }
         } else if (ev.type === 'PlayerMoved') {
@@ -232,6 +236,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           if (toTile?.id === 25) {
             soundService.playSafeChime();
             spokenText = 'May quá, chỉ là ghé thăm tù thôi, an toàn tuyệt đối!';
+            spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
           }
         } else if (ev.type === 'PassedStart') {
@@ -240,6 +245,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const amt = Number(d.amount ?? 2000);
           if (to >= 0) spawnTransfer('bank', to, amt);
           spokenText = `Chúc mừng! Đi qua ô Xuất Phát, nhận ngay ${formatMoney(amt)}!`;
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'MoneyGained' || ev.type === 'CollectedFromAll') {
           soundService.playLuckyFanfare();
@@ -249,6 +255,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         } else if (ev.type === 'BusSelectStarted') {
           soundService.playBusJingle();
           spokenText = 'Chúc mừng! Bạn vào Bến Xe rồi, hãy chọn ô bất kỳ để bay tới nhé!';
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'PropertyBought') {
           soundService.playLuckyFanfare();
@@ -257,6 +264,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const tName = TILE_MAP[tileId]?.name ?? 'ô đất mới';
           if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, Number(d.price ?? 3000));
           spokenText = `Chúc mừng! Đã sở hữu thành công ${tName}!`;
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'FloorUpgraded') {
           soundService.playLuckyFanfare();
@@ -265,6 +273,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const tName = TILE_MAP[tileId]?.name ?? 'địa danh';
           if (from >= 0 && tileId > 0) spawnTransfer(from, { tileId }, 1000);
           spokenText = `Quá đỉnh! Đã nâng lên tầng ${d.floors ?? 2} tại ${tName}!`;
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'FeePaid' || ev.type === 'MoneyStolen') {
           soundService.playUnluckyTrombone();
@@ -273,6 +282,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const amt = Number(d.amount ?? 1000);
           if (from >= 0 && to >= 0) spawnTransfer(from, to, amt);
           spokenText = `Ôi tiếc quá! ${ev.message}`;
+          // Trả phí: người trả (người vừa đi vào ô). Thẻ cướp tiền: người rút thẻ.
+          spokenFor = String((ev.type === 'MoneyStolen' ? d.to : d.from) ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'TaxPaid') {
           soundService.playUnluckyTrombone();
@@ -280,26 +291,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const amt = Number(d.amount ?? 1000);
           if (from >= 0) spawnTransfer(from, 'bank', amt);
           spokenText = `Tiếc quá đi mất! Phải nộp ${formatMoney(amt)} tiền thuế rồi!`;
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'InsufficientFunds') {
           soundService.playUnluckyTrombone();
           spokenText = 'Ôi toang rồi! Không đủ tiền mặt, hãy cầm cố hoặc bán bớt tầng nhé!';
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerJailed') {
           soundService.playUnluckyTrombone();
           spokenText = 'Ôi xui quá! Bị đưa vào tù rồi, phải nghỉ hai lượt đi nhé!';
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerBankrupt') {
           soundService.playUnluckyTrombone();
           spokenText = `Thật đáng tiếc! ${ev.message}`;
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'ShieldUsed') {
           soundService.playLuckyFanfare();
           spokenText = 'Quá may mắn! Khiên bảo vệ đã giúp bạn miễn phí tham quan!';
+          spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'GameOver') {
           soundService.playVictory();
           spokenText = `Chúc mừng chiến thắng! ${ev.message}`;
+          spokenFor = 'all';
           spokenMood = 'lucky';
         } else if (ev.type === 'CardDrawn' && ev.data) {
           const title = String(ev.data.title ?? 'Thẻ bài');
@@ -319,10 +336,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           if (isUnluckyCard) {
             soundService.playUnluckyTrombone();
             spokenText = `Ôi tiếc quá! ${title}. ${description}`;
+            spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'unlucky';
           } else {
             soundService.playLuckyFanfare();
             spokenText = `Chúc mừng may mắn! ${title}. ${description}`;
+            spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
           }
 
@@ -340,7 +359,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }
       }
 
-      if (spokenText) {
+      // Chỉ máy của người chơi gặp sự kiện mới đọc giọng (người khác chỉ nghe hiệu ứng âm thanh)
+      if (spokenText && (spokenFor === 'all' || spokenFor === get().playerId)) {
         soundService.speakVietnamese(spokenText, spokenMood);
       }
 
