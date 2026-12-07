@@ -50,11 +50,56 @@ class SoundService {
   /**
    * Mở khóa AudioContext & tự động phát nhạc nền sau cú chạm/click đầu tiên (chuẩn iPhone Safari).
    */
-  unlockAndStartBgm() {
+  unlockAndStartBgm(): boolean {
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    if (this.bgmEnabled && !this.bgmRunning) {
+    this.unlockSpeech();
+    if (!ctx) return true;
+    if (this.bgmEnabled && this.inGame && !this.bgmRunning) {
       this.startBgmLoop();
+    }
+    return ctx.state === 'running';
+  }
+
+  /** Nhạc nền chỉ chạy khi đang trong ván (không phát ở màn hình chính / phòng chờ). */
+  private inGame = false;
+  setInGame(on: boolean) {
+    if (this.inGame === on) return;
+    this.inGame = on;
+    if (on && this.bgmEnabled && !this.bgmRunning && this.ensureCtx()) this.startBgmLoop();
+    else if (!on && this.bgmRunning) this.stopBgmLoop();
+  }
+
+  /** WAV im lặng rất ngắn, dùng để "mở khóa" thẻ <audio> trong lúc người dùng chạm. */
+  private static readonly SILENT_WAV =
+    'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  private speechUnlocked = false;
+
+  /**
+   * Điện thoại (iPhone, Chrome Android) chỉ cho đọc giọng / phát <audio> tự động
+   * nếu trước đó đã phát 1 lần TRONG lúc người dùng chạm. Gọi hàm này trong sự kiện chạm.
+   */
+  private unlockSpeech() {
+    if (this.speechUnlocked) return;
+    this.speechUnlocked = true;
+    try {
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0;
+        u.lang = 'vi-VN';
+        window.speechSynthesis.speak(u);
+        if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
+      }
+    } catch {
+      // bỏ qua
+    }
+    try {
+      // Tạo sẵn 1 thẻ audio đã mở khóa, sau này chỉ đổi src để đọc giọng online
+      const audio = new Audio(SoundService.SILENT_WAV);
+      audio.volume = 0;
+      void audio.play().then(() => { audio.volume = 0.95; }).catch(() => {});
+      this.fallbackAudio = audio;
+    } catch {
+      // bỏ qua
     }
   }
 
@@ -66,7 +111,7 @@ class SoundService {
     const target = on ? (this.voiceDucked ? 0.045 : 0.2) : 0;
     this.bgmGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
 
-    if (on && !this.bgmRunning) {
+    if (on && this.inGame && !this.bgmRunning) {
       this.startBgmLoop();
     } else if (!on && this.bgmRunning) {
       this.stopBgmLoop();
@@ -258,11 +303,13 @@ class SoundService {
 
   private speakViaOnlineTts(text: string) {
     try {
-      this.fallbackAudio?.pause();
       const url =
         'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' +
         encodeURIComponent(text.slice(0, 190));
-      const audio = new Audio(url);
+      // Dùng lại thẻ audio đã mở khóa (điện thoại chặn thẻ audio mới tạo ngoài cú chạm)
+      const audio = this.fallbackAudio ?? new Audio();
+      audio.pause();
+      audio.src = url;
       audio.volume = 0.95;
       this.fallbackAudio = audio;
       void audio.play().catch(() => {});
@@ -284,20 +331,31 @@ class SoundService {
     try {
       const synth = window.speechSynthesis;
       if (!this.viVoice) this.viVoice = this.pickVietnameseVoice();
+      const voicesLoaded = synth.getVoices().length > 0;
       if (!this.viVoice) {
         // Danh sách giọng nạp bất đồng bộ: lần sau sẽ có
         synth.addEventListener('voiceschanged', () => (this.viVoice = this.pickVietnameseVoice()), { once: true });
-        this.speakViaOnlineTts(text);
-        return;
+        // Máy đã nạp xong danh sách mà không có giọng Việt (vd Chrome/Windows) -> đọc online.
+        // Điện thoại thường trả danh sách rỗng lúc đầu: vẫn đọc với lang vi-VN để máy tự chọn giọng.
+        if (voicesLoaded) {
+          this.speakViaOnlineTts(text);
+          return;
+        }
       }
-      synth.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
-      utter.voice = this.viVoice;
+      if (this.viVoice) utter.voice = this.viVoice;
       utter.rate = mood === 'lucky' ? 1.05 : mood === 'unlucky' ? 0.95 : 1.0;
       utter.pitch = mood === 'lucky' ? 1.1 : mood === 'unlucky' ? 0.92 : 1.0;
       utter.volume = 0.95;
-      synth.speak(utter);
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        // Chrome Android hay "nuốt" câu nói nếu speak() ngay sau cancel()
+        window.setTimeout(() => synth.speak(utter), 80);
+      } else {
+        synth.resume();
+        synth.speak(utter);
+      }
     } catch {
       this.speakViaOnlineTts(text);
     }

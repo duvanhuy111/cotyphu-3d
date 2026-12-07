@@ -303,10 +303,21 @@ export default function App() {
     initListeners();
     void tryAutoReconnect();
 
-    const unlock = () => soundService.unlockAndStartBgm();
-    window.addEventListener('pointerdown', unlock, { once: true });
-    return () => window.removeEventListener('pointerdown', unlock);
+    // Trên màn hình cảm ứng, 'pointerdown' KHÔNG được tính là cú chạm mở khóa âm thanh,
+    // nên nghe cả touchend / click / keydown; gỡ khi đã mở khóa xong.
+    const evs = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+    const unlock = () => {
+      if (soundService.unlockAndStartBgm()) evs.forEach((ev) => window.removeEventListener(ev, unlock));
+    };
+    evs.forEach((ev) => window.addEventListener(ev, unlock));
+    return () => evs.forEach((ev) => window.removeEventListener(ev, unlock));
   }, [initListeners, tryAutoReconnect]);
+
+  // Nhạc nền chỉ phát khi ván đã bắt đầu (màn hình chính & phòng chờ thì im)
+  const inGame = !!gameState && gameState.phase !== 'Lobby';
+  useEffect(() => {
+    soundService.setInGame(inGame);
+  }, [inGame]);
 
   // Toast sự kiện mảnh tự ẩn sau 2.8 giây (không chắn giữa trên mãi)
   const latestEventMsg = eventLog[0]?.message;
