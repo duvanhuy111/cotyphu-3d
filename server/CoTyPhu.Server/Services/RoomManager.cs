@@ -11,6 +11,8 @@ public sealed class RoomSession
     public Dictionary<string, string> SessionToPlayer { get; } = new(); // sessionId -> playerId
     public Dictionary<string, string> PlayerToConnection { get; } = new(); // playerId -> connectionId
     public HashSet<string> VoicePlayerIds { get; } = new(); // danh sách player đang bật voice trong phòng
+    public Dictionary<string, DateTime> DisconnectedAtUtc { get; } = new(); // playerId -> thời điểm mất kết nối
+    public DateTime LastAutoActionUtc { get; set; } = DateTime.MinValue; // nhịp máy tự chơi thay người offline
     public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -92,12 +94,17 @@ public sealed class RoomManager
                 if (existingPlayer is not null)
                 {
                     existingPlayer.IsConnected = true;
+                    room.DisconnectedAtUtc.Remove(existingPlayer.Id);
                     room.PlayerToConnection[existingPlayer.Id] = connectionId;
                     _connections[connectionId] = new ConnectionMapping(room.State.RoomCode, existingPlayer.Id);
                     room.State.Version++;
                     return (true, null, room, existingPlayer, existingSessionId, true);
                 }
             }
+
+            // Có sessionId cũ nhưng không còn trong phòng (đã bị kick / tự out) -> không tự tạo người mới
+            if (!string.IsNullOrWhiteSpace(existingSessionId))
+                return (false, "Bạn không còn ở trong phòng này.", null, null, null, false);
 
             // 2. Tham gia mới
             if (room.State.Phase != TurnPhase.Lobby)
@@ -154,6 +161,7 @@ public sealed class RoomManager
                 if (player is not null)
                 {
                     player.IsConnected = false;
+                    room.DisconnectedAtUtc[player.Id] = DateTime.UtcNow;
                     room.State.Version++;
                 }
                 room.VoicePlayerIds.Remove(map.PlayerId);
@@ -224,6 +232,83 @@ public sealed class RoomManager
             room.Lock.Release();
         }
     }
+
+    /// <summary>Gỡ hẳn 1 người khỏi phòng chờ (dùng cho kick / mất kết nối). Gọi khi ĐANG giữ room.Lock.</summary>
+    private string? RemoveLobbyPlayerLocked(RoomSession room, string playerId)
+    {
+        room.PlayerToConnection.Remove(playerId, out var connId);
+        if (connId is not null) _connections.TryRemove(connId, out _);
+        room.VoicePlayerIds.Remove(playerId);
+        room.DisconnectedAtUtc.Remove(playerId);
+        foreach (var k in room.SessionToPlayer.Where(kv => kv.Value == playerId).Select(kv => kv.Key).ToList())
+            room.SessionToPlayer.Remove(k);
+
+        room.State.Players.RemoveAll(p => p.Id == playerId);
+        if (room.State.Players.Count == 0)
+        {
+            _rooms.TryRemove(room.State.RoomCode, out _);
+        }
+        else if (room.State.HostPlayerId == playerId)
+        {
+            room.State.HostPlayerId = room.State.Players[0].Id;
+            room.State.Players[0].IsReady = true;
+        }
+        room.State.Version++;
+        return connId;
+    }
+
+    /// <summary>Chủ phòng mời 1 người ra khỏi phòng chờ.</summary>
+    public async Task<(bool Ok, string? Error, RoomSession? Room, string? KickedConnectionId)> KickPlayerAsync(
+        string hostConnectionId, string targetPlayerId)
+    {
+        var map = GetConnection(hostConnectionId);
+        if (map is null) return (false, "Bạn chưa vào phòng nào.", null, null);
+        var room = GetRoom(map.RoomCode);
+        if (room is null) return (false, "Phòng không tồn tại.", null, null);
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            if (room.State.HostPlayerId != map.PlayerId)
+                return (false, "Chỉ chủ phòng mới được mời người chơi ra.", null, null);
+            if (room.State.Phase != TurnPhase.Lobby)
+                return (false, "Chỉ mời ra được khi đang ở phòng chờ.", null, null);
+            if (targetPlayerId == map.PlayerId)
+                return (false, "Không thể tự mời chính mình ra.", null, null);
+            if (room.State.Players.All(p => p.Id != targetPlayerId))
+                return (false, "Người chơi không còn trong phòng.", null, null);
+
+            var connId = RemoveLobbyPlayerLocked(room, targetPlayerId);
+            return (true, null, room, connId);
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+    }
+
+    /// <summary>Ở phòng chờ: ai mất kết nối quá lâu thì tự out. Trả về true nếu có thay đổi.</summary>
+    public bool PurgeDisconnectedLobbyPlayersLocked(RoomSession room, DateTime now, TimeSpan grace)
+    {
+        if (room.State.Phase != TurnPhase.Lobby) return false;
+        // Người đã offline/rời từ ván trước mà chưa được đánh dấu -> bắt đầu đếm giờ từ bây giờ
+        foreach (var p in room.State.Players.Where(p => !p.IsConnected && !room.DisconnectedAtUtc.ContainsKey(p.Id)))
+            room.DisconnectedAtUtc[p.Id] = now;
+        if (room.DisconnectedAtUtc.Count == 0) return false;
+        var expired = room.DisconnectedAtUtc
+            .Where(kv => now - kv.Value >= grace)
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (var id in expired)
+        {
+            var p = room.State.Players.FirstOrDefault(x => x.Id == id);
+            if (p is null || p.IsConnected) { room.DisconnectedAtUtc.Remove(id); continue; }
+            RemoveLobbyPlayerLocked(room, id);
+        }
+        return expired.Count > 0;
+    }
+
+    public bool RoomExists(string roomCode) => _rooms.ContainsKey(roomCode);
 
     private string GenerateRoomCode()
     {

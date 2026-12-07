@@ -325,8 +325,14 @@ public sealed class GameEngine
             return GameActionResult.Ok(events);
         }
 
-        // Lấy chính xác lá bài tại vị trí người chơi chọn trong xấp bài đã tráo trên server
+        // Tráo lại toàn bộ xấp bài trước MỖI lần rút -> vị trí lá nào cũng ngẫu nhiên,
+        // không thể đoán hay rút lại đúng lá vừa bị đưa xuống đáy.
         var list = deck.ToList();
+        for (var i = list.Count - 1; i > 0; i--)
+        {
+            var j = _rng.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
         var safeIdx = ((chosenIndex % list.Count) + list.Count) % list.Count;
         var card = list[safeIdx];
         list.RemoveAt(safeIdx);

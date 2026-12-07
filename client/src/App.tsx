@@ -182,7 +182,9 @@ function PlayerCornerCard({
             {isMe ? ' ★' : ''}
           </span>
           <div className="flex items-center gap-0.5 shrink-0">
-            {!player.isConnected && <span className="text-[8px] bg-black/40 px-1 rounded">off</span>}
+            {!player.isConnected && !player.isBankrupt && (
+              <span className="text-[8px] bg-black/45 px-1 rounded whitespace-nowrap" title="Mất kết nối – máy đang chơi thay">🤖 tự chơi</span>
+            )}
             {!isSpeaking && isRemoteMuted && isPeerInVoice && <span className="text-[9px]">🔇</span>}
             {voiceJoined && !isMe && isPeerInVoice && (
               <button
@@ -434,6 +436,10 @@ export default function App() {
   // 2. PHÒNG CHỜ (LOBBY)
   if (gameState.phase === 'Lobby') {
     const shareUrl = `${window.location.origin}?room=${gameState.roomCode}`;
+    const notReadyCount = gameState.players.filter(
+      (p) => p.id !== gameState.hostPlayerId && (!p.isReady || !p.isConnected)
+    ).length;
+    const canStart = gameState.players.length >= 2 && notReadyCount === 0;
     const copyLink = () => {
       void navigator.clipboard.writeText(shareUrl);
       setCopied(true);
@@ -490,13 +496,36 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                      p.isConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
-                    }`}
-                  >
-                    {p.isConnected ? (p.isReady ? 'Sẵn sàng' : 'Đang chờ') : 'Mất mạng'}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        !p.isConnected
+                          ? 'bg-red-100 text-red-700'
+                          : p.isReady || p.id === gameState.hostPlayerId
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {!p.isConnected
+                        ? 'Mất mạng…'
+                        : p.id === gameState.hostPlayerId
+                          ? 'Chủ phòng'
+                          : p.isReady
+                            ? '✓ Sẵn sàng'
+                            : 'Chưa sẵn sàng'}
+                    </span>
+                    {isHost && p.id !== playerId && (
+                      <button
+                        onClick={() => {
+                          if (window.confirm(`Mời ${p.name} ra khỏi phòng?`)) void action('KickPlayer', p.id);
+                        }}
+                        title="Mời ra khỏi phòng"
+                        className="w-7 h-7 rounded-full bg-red-100 hover:bg-red-200 text-red-600 font-black text-xs cursor-pointer flex items-center justify-center"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -573,10 +602,14 @@ export default function App() {
             {isHost && (
               <button
                 onClick={() => void action('StartGame')}
-                disabled={gameState.players.length < 2}
-                className="flex-1 bg-gradient-to-b from-amber-400 to-amber-500 disabled:opacity-40 text-slate-950 font-black py-2.5 rounded-xl cursor-pointer shadow text-sm"
+                disabled={!canStart}
+                className="flex-1 bg-gradient-to-b from-amber-400 to-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black py-2.5 rounded-xl cursor-pointer shadow text-sm"
               >
-                🚀 BẮT ĐẦU ({gameState.players.length} NGƯỜI)
+                {gameState.players.length < 2
+                  ? '⏳ CHỜ THÊM NGƯỜI CHƠI'
+                  : notReadyCount > 0
+                    ? `⏳ CHỜ ${notReadyCount} NGƯỜI SẴN SÀNG`
+                    : `🚀 BẮT ĐẦU (${gameState.players.length} NGƯỜI)`}
               </button>
             )}
             <button onClick={leaveLocal} className="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3.5 rounded-xl text-xs font-black cursor-pointer">

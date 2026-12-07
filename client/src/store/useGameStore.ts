@@ -87,6 +87,13 @@ function loadSession(): { roomCode: string; playerId: string; sessionId: string;
 
 let listenersBound = false;
 let emojiCounter = 1;
+let errorTimer: number | undefined;
+/** Hiện thông báo lỗi rồi TỰ ẨN sau vài giây (không bao giờ dính mãi trên màn hình) */
+function showErrorToast(set: (p: { errorToast: string | null }) => void, message: string, ms = 3500) {
+  set({ errorToast: message });
+  if (errorTimer) window.clearTimeout(errorTimer);
+  errorTimer = window.setTimeout(() => set({ errorToast: null }), ms);
+}
 let transferCounter = 1;
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -334,15 +341,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set((s) => ({ eventLog: [...events.reverse(), ...s.eventLog].slice(0, 25) }));
     };
     gameClient.onError = (message) => {
-      set({ errorToast: message });
-      setTimeout(() => {
-        if (get().errorToast === message) set({ errorToast: null });
-      }, 3500);
+      showErrorToast(set, message);
     };
     gameClient.onEmoji = ({ playerId, emoji }) => {
       const id = emojiCounter++;
       set((s) => ({ emojis: [...s.emojis, { id, playerId, emoji }] }));
       setTimeout(() => set((s) => ({ emojis: s.emojis.filter((e) => e.id !== id) })), 2200);
+    };
+    gameClient.onKicked = (message) => {
+      void voiceService.leave();
+      sessionStorage.removeItem(SS_KEY);
+      set({ roomCode: null, playerId: null, sessionId: null, gameState: null, eventLog: [], drawnCard: null });
+      showErrorToast(set, message, 5000);
     };
     gameClient.onReconnected = () => {
       void get().tryAutoReconnect();
@@ -361,7 +371,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           sessionId: res.sessionId,
           roomCode: res.roomCode,
           gameState: res.state,
+          errorToast: null,
         });
+      } else {
+        // Phòng không còn / đã bị mời ra -> bỏ phiên cũ, về sảnh, không báo lỗi
+        sessionStorage.removeItem(SS_KEY);
+        set({ roomCode: null, playerId: null, sessionId: null, gameState: null });
       }
     } catch {
       // Server có thể đã restart, bỏ qua session cũ
@@ -374,7 +389,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     try {
       const res = await gameClient.createRoom(name);
       if (!res.success || !res.roomCode || !res.playerId || !res.sessionId || !res.state) {
-        set({ errorToast: res.error ?? 'Không tạo được phòng.' });
+        showErrorToast(set, res.error ?? 'Không tạo được phòng.');
         return;
       }
       saveSession({ roomCode: res.roomCode, playerId: res.playerId, sessionId: res.sessionId, playerName: name });
@@ -385,9 +400,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         sessionId: res.sessionId,
         gameState: res.state,
         eventLog: [],
+        errorToast: null,
       });
     } catch {
-      set({ errorToast: 'Không kết nối được Server C# (http://localhost:5000).' });
+      showErrorToast(set, 'Không kết nối được máy chủ. Thử lại sau giây lát.');
     }
   },
 
@@ -396,7 +412,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     try {
       const res = await gameClient.joinRoom(code.trim(), name);
       if (!res.success || !res.roomCode || !res.playerId || !res.sessionId || !res.state) {
-        set({ errorToast: res.error ?? 'Không vào được phòng.' });
+        showErrorToast(set, res.error ?? 'Không vào được phòng.');
         return;
       }
       saveSession({ roomCode: res.roomCode, playerId: res.playerId, sessionId: res.sessionId, playerName: name });
@@ -407,9 +423,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         sessionId: res.sessionId,
         gameState: res.state,
         eventLog: [],
+        errorToast: null,
       });
     } catch {
-      set({ errorToast: 'Không kết nối được Server C# (http://localhost:5000).' });
+      showErrorToast(set, 'Không kết nối được máy chủ. Thử lại sau giây lát.');
     }
   },
 
@@ -424,7 +441,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     try {
       await gameClient.invoke(method, ...args);
     } catch {
-      set({ errorToast: 'Mất kết nối tới server.' });
+      showErrorToast(set, 'Mất kết nối tới server.');
     }
   },
 
@@ -432,7 +449,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     try {
       await gameClient.updateSettings(rules);
     } catch {
-      set({ errorToast: 'Không cập nhật được luật.' });
+      showErrorToast(set, 'Không cập nhật được luật.');
     }
   },
 

@@ -80,6 +80,9 @@ public sealed class GameHub : Hub
         {
             if (state.HostPlayerId != playerId)
                 return GameActionResult.Fail("Chỉ chủ phòng mới có thể bắt đầu ván.");
+            var notReady = state.Players.Where(p => p.Id != state.HostPlayerId && !p.IsReady).Select(p => p.Name).ToList();
+            if (notReady.Count > 0)
+                return GameActionResult.Fail($"Chờ {string.Join(", ", notReady)} bấm SẴN SÀNG.");
             return _rooms.Engine.StartGame(state);
         });
 
@@ -89,6 +92,8 @@ public sealed class GameHub : Hub
             if (state.HostPlayerId != playerId)
                 return GameActionResult.Fail("Chỉ chủ phòng mới có thể tạo ván mới.");
             state.Phase = TurnPhase.Lobby;
+            // Ván mới: mọi người (trừ chủ phòng) phải bấm SẴN SÀNG lại
+            foreach (var p in state.Players) p.IsReady = p.Id == state.HostPlayerId;
             state.PendingDebt = null;
             state.PendingCardPick = null;
             state.PendingTrade = null;
@@ -96,6 +101,25 @@ public sealed class GameHub : Hub
             state.Version++;
             return GameActionResult.Ok(new GameEvent("ReturnedToLobby", "Chủ phòng đã đưa cả nhóm về Phòng chờ để chơi ván mới!"));
         });
+
+    public async Task KickPlayer(string targetPlayerId)
+    {
+        var (ok, error, room, kickedConn) = await _rooms.KickPlayerAsync(Context.ConnectionId, targetPlayerId);
+        if (!ok || room is null)
+        {
+            await Clients.Caller.SendAsync("GameError", error ?? "Không mời ra được.");
+            return;
+        }
+
+        var roomCode = room.State.RoomCode;
+        if (kickedConn is not null)
+        {
+            await Clients.Client(kickedConn).SendAsync("Kicked", "Bạn đã bị chủ phòng mời ra khỏi phòng.");
+            await Groups.RemoveFromGroupAsync(kickedConn, roomCode);
+        }
+        await Clients.Group(roomCode).SendAsync("VoicePeerLeft", targetPlayerId);
+        await Clients.Group(roomCode).SendAsync("GameStateUpdated", GameStateDto.FromState(room.State));
+    }
 
     public async Task LeaveRoom()
     {
