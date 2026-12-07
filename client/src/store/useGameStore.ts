@@ -38,6 +38,7 @@ interface GameStore {
   voiceMicMuted: boolean;
   voiceDeafened: boolean;
   voicePeers: string[];
+  voiceConnectedPeers: string[];
   voiceMutedByMe: Record<string, boolean>;
   remoteMutedMap: Record<string, boolean>;
   speakingMap: Record<string, boolean>;
@@ -97,6 +98,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   voiceMicMuted: true,
   voiceDeafened: false,
   voicePeers: [],
+  voiceConnectedPeers: [],
   voiceMutedByMe: {},
   remoteMutedMap: {},
   speakingMap: {},
@@ -132,6 +134,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         voiceMicMuted: vs.micMuted,
         voiceDeafened: vs.deafened,
         voicePeers: vs.peerIds,
+        voiceConnectedPeers: vs.connectedPeerIds,
         voiceMutedByMe: vs.mutedPeers,
       });
     voiceService.onWarning = (message) => {

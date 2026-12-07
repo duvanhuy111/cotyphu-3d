@@ -1,25 +1,40 @@
 import { gameClient } from './signalrClient';
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    // STUN miễn phí (nối trực tiếp nhanh khi cùng mạng / NAT mở)
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    // TURN miễn phí (xuyên 4G/5G & Wi-Fi khác mạng ở Việt Nam)
-    {
-      urls: [
-        'turn:openrelay.metered.ca:80',
-        'turn:openrelay.metered.ca:443',
-        'turn:openrelay.metered.ca:443?transport=tcp',
-        'turns:openrelay.metered.ca:443?transport=tcp',
-      ],
-      username: import.meta.env.VITE_TURN_USER ?? 'openrelayproject',
-      credential: import.meta.env.VITE_TURN_PASS ?? 'openrelayproject',
-    },
-  ],
-  iceCandidatePoolSize: 4,
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  // STUN miễn phí (nối trực tiếp nhanh khi cùng mạng / NAT mở)
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  // TURN miễn phí dự phòng (xuyên 4G/5G & Wi-Fi khác mạng)
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+      'turns:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: import.meta.env.VITE_TURN_USER ?? 'openrelayproject',
+    credential: import.meta.env.VITE_TURN_PASS ?? 'openrelayproject',
+  },
+];
+
+async function resolveRtcConfig(): Promise<RTCConfiguration> {
+  const turnApiUrl = import.meta.env.VITE_TURN_API_URL as string | undefined;
+  if (turnApiUrl) {
+    try {
+      const resp = await fetch(turnApiUrl);
+      if (resp.ok) {
+        const servers = (await resp.json()) as RTCIceServer[];
+        if (Array.isArray(servers) && servers.length > 0) {
+          return { iceServers: [...DEFAULT_ICE_SERVERS.slice(0, 3), ...servers], iceCandidatePoolSize: 4 };
+        }
+      }
+    } catch {
+      // Fallback sang danh sách mặc định
+    }
+  }
+  return { iceServers: DEFAULT_ICE_SERVERS, iceCandidatePoolSize: 4 };
+}
 
 interface PeerEntry {
   pc: RTCPeerConnection;
@@ -34,6 +49,7 @@ class VoiceChatService {
   private localStream: MediaStream | null = null;
   private localAnalyser: AnalyserNode | null = null;
   private audioCtx: AudioContext | null = null;
+  private rtcConfig: RTCConfiguration = { iceServers: DEFAULT_ICE_SERVERS, iceCandidatePoolSize: 4 };
   private peers = new Map<string, PeerEntry>();
   private myPlayerId: string | null = null;
   private joined = false;
@@ -125,6 +141,7 @@ class VoiceChatService {
 
     this.joined = true;
     this.deafened = false;
+    this.rtcConfig = await resolveRtcConfig();
 
     const existingPeers = await gameClient.joinVoice();
     await gameClient.setVoiceMuted(this.micMuted);
@@ -205,14 +222,19 @@ class VoiceChatService {
     const existing = this.peers.get(peerId);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection(this.rtcConfig);
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
     audioEl.volume = 1.0;
     audioEl.setAttribute('playsinline', 'true');
     audioEl.setAttribute('webkit-playsinline', 'true');
     audioEl.muted = this.deafened;
-    audioEl.style.display = 'none';
+    // Không dùng display:none vì Safari iOS có thể tạm dừng phát âm thanh
+    audioEl.style.position = 'fixed';
+    audioEl.style.width = '1px';
+    audioEl.style.height = '1px';
+    audioEl.style.opacity = '0';
+    audioEl.style.pointerEvents = 'none';
     document.body.appendChild(audioEl);
 
     const entry: PeerEntry = {
@@ -243,7 +265,13 @@ class VoiceChatService {
       void audioEl.play().catch(() => {
         this.onWarning?.('Chạm nhẹ vào màn hình 1 lần để bật loa nghe bạn bè nói nhé!');
       });
-      entry.analyser = this.createAnalyser(remoteStream);
+      // QUAN TRỌNG cho iPhone Safari: clone track riêng cho Analyser để không làm tắt loa thẻ <audio>!
+      try {
+        const meterStream = new MediaStream([ev.track.clone()]);
+        entry.analyser = this.createAnalyser(meterStream);
+      } catch {
+        entry.analyser = undefined;
+      }
     };
 
     pc.oniceconnectionstatechange = () => {

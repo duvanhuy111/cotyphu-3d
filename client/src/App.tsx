@@ -133,6 +133,7 @@ export default function App() {
     voiceMicMuted,
     voiceDeafened,
     voicePeers,
+    voiceConnectedPeers,
     voiceMutedByMe,
     remoteMutedMap,
     speakingMap,
@@ -375,7 +376,13 @@ export default function App() {
             <div className="text-xs">
               <div className="font-black text-emerald-800">🎙️ Voice Chat 4 người</div>
               <div className="text-emerald-700/80">
-                {voiceJoined ? `Đang kết nối (${voicePeers.length + 1} người)` : 'Bấm bật để nói chuyện & thử mic'}
+                {voiceJoined
+                  ? voiceConnectedPeers.length > 0
+                    ? `🟢 Đã thông tiếng với ${voiceConnectedPeers.length} người bạn`
+                    : voicePeers.length > 0
+                      ? `🟡 Đang nối mạng âm thanh (${voicePeers.length} người)...`
+                      : '🟢 Mic đã sẵn sàng (chờ bạn bè bấm Bật Voice)'
+                  : 'Bấm bật để nói chuyện & thử mic'}
               </div>
             </div>
             <div className="flex gap-1.5">
