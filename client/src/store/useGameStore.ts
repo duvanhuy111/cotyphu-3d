@@ -213,6 +213,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       let spokenFor: string | null = null;
       const turnPlayerId = get().gameState?.currentPlayerId ?? null;
 
+      // Người chơi này vừa thắng / vừa thua -> phát nhạc riêng thay cho tiếng chuông + giọng đọc
+      let resultMusicPlayed = false;
       let pendingDicePath = false;
       for (const ev of events) {
         const d = ev.data ?? {};
@@ -318,7 +320,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerBankrupt') {
-          soundService.playUnluckyTrombone();
+          if (String(d.playerId ?? '') === get().playerId) {
+            soundService.playResultMusic('lose');
+            resultMusicPlayed = true;
+          } else {
+            soundService.playUnluckyTrombone();
+          }
           spokenText = `Thật đáng tiếc! ${ev.message}`;
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
@@ -328,7 +335,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'GameOver') {
-          soundService.playVictory();
+          if (String(d.winnerId ?? '') === get().playerId) {
+            soundService.playResultMusic('win');
+            resultMusicPlayed = true;
+          } else if (!resultMusicPlayed) {
+            soundService.playVictory();
+          }
           spokenText = `Chúc mừng chiến thắng! ${ev.message}`;
           spokenFor = 'all';
           spokenMood = 'lucky';
@@ -374,7 +386,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
 
       // Chỉ máy của người chơi gặp sự kiện mới đọc giọng (người khác chỉ nghe hiệu ứng âm thanh)
-      if (spokenText && (spokenFor === 'all' || spokenFor === get().playerId)) {
+      if (spokenText && !resultMusicPlayed && (spokenFor === 'all' || spokenFor === get().playerId)) {
         soundService.speakVietnamese(spokenText, spokenMood);
       }
 

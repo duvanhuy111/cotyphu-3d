@@ -1,5 +1,13 @@
 const BGM_URL = `${import.meta.env.BASE_URL}audio/nhac_nen.mp3`;
-const BGM_VOLUME_KEY = 'cotyphu_bgm_volume_v1';
+// v2: mặc định mới 20% (bỏ giá trị 50% cũ đã lưu)
+const BGM_VOLUME_KEY = 'cotyphu_bgm_volume_v2';
+const BGM_DEFAULT_VOLUME = 0.2;
+
+/** Nhạc kết quả: random 1 bài khi thắng / khi phá sản. */
+const RESULT_TRACKS = {
+  win: [1, 2, 3, 4].map((i) => `${import.meta.env.BASE_URL}audio/thang/thang${i}.mp3`),
+  lose: [1, 2, 3, 4, 5, 6].map((i) => `${import.meta.env.BASE_URL}audio/thua/thua${i}.mp3`),
+};
 /** Hệ số giảm nhạc nền khi có người đang nói trên Voice Chat */
 const BGM_DUCK_FACTOR = 0.22;
 
@@ -9,7 +17,7 @@ class SoundService {
       const v = Number(localStorage.getItem(BGM_VOLUME_KEY));
       if (localStorage.getItem(BGM_VOLUME_KEY) !== null && Number.isFinite(v)) return Math.min(1, Math.max(0, v));
     } catch { /* bỏ qua */ }
-    return 0.5;
+    return BGM_DEFAULT_VOLUME;
   }
 
   private ctx: AudioContext | null = null;
@@ -20,6 +28,9 @@ class SoundService {
   /** Độ to nhạc nền 0..1 (lưu lại cho lần sau) */
   public bgmVolume = SoundService.loadBgmVolume();
   private voiceDucked = false;
+  /** Đang phát nhạc thắng / thua: hạ nhạc nền xuống cho dễ nghe */
+  private resultPlaying = false;
+  private resultAudio: HTMLAudioElement | null = null;
 
   public enabled = true;
   public bgmEnabled = true;
@@ -116,12 +127,48 @@ class SoundService {
     } catch {
       // bỏ qua
     }
+    try {
+      // Thẻ audio riêng cho nhạc thắng / thua, mở khóa sẵn như trên
+      const r = new Audio(SoundService.silentWavUrl());
+      r.volume = 0;
+      void r.play().then(() => { r.volume = 0.9; }).catch(() => {});
+      this.resultAudio = r;
+    } catch {
+      // bỏ qua
+    }
+  }
+
+  /** Phát ngẫu nhiên 1 bài nhạc thắng hoặc thua (nhạc nền tạm nhỏ lại trong lúc phát). */
+  playResultMusic(kind: 'win' | 'lose') {
+    if (!this.enabled) return;
+    try {
+      const list = RESULT_TRACKS[kind];
+      const url = list[Math.floor(Math.random() * list.length)];
+      const audio = this.resultAudio ?? new Audio();
+      this.resultAudio = audio;
+      audio.pause();
+      audio.onended = audio.onerror = () => {
+        this.resultPlaying = false;
+        this.applyBgmGain(0.3);
+      };
+      audio.src = url;
+      audio.volume = 0.9;
+      this.resultPlaying = true;
+      this.applyBgmGain(0.05);
+      void audio.play().catch(() => {
+        this.resultPlaying = false;
+        this.applyBgmGain(0.1);
+      });
+    } catch {
+      this.resultPlaying = false;
+    }
   }
 
   /** Mức âm lượng thực tế của nhạc nền: tắt = 0, đang có người nói Voice Chat thì hạ nhỏ. */
   private bgmTargetGain(): number {
     if (!this.bgmEnabled) return 0;
-    return this.bgmVolume * (this.voiceDucked ? BGM_DUCK_FACTOR : 1);
+    const duck = this.voiceDucked || this.resultPlaying ? BGM_DUCK_FACTOR : 1;
+    return this.bgmVolume * duck;
   }
 
   private applyBgmGain(smooth = 0.08) {
