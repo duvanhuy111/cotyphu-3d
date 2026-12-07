@@ -176,8 +176,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set((s) => ({ remoteMutedMap: { ...s.remoteMutedMap, [playerId]: isMuted } }));
 
     gameClient.onConnectionChange = (connected) => set({ connected });
-    gameClient.onStateUpdated = (state) => set({ gameState: state, roomCode: state.roomCode });
+    // Đã rời phòng (roomCode = null) hoặc đang ở phòng khác thì bỏ qua cập nhật của phòng cũ,
+    // tránh bị "kéo" ngược lại vào ván đã thoát.
+    gameClient.onStateUpdated = (state) => {
+      if (get().roomCode !== state.roomCode) return;
+      set({ gameState: state });
+    };
     gameClient.onEvents = (events) => {
+      if (!get().roomCode) return;
       const players = get().gameState?.players ?? [];
       const slotOf = (pid: unknown) => players.findIndex((p) => p.id === String(pid ?? ''));
       const spawnTransfer = (
@@ -440,8 +446,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
   action: async (method, ...args) => {
     try {
       await gameClient.invoke(method, ...args);
-    } catch {
-      showErrorToast(set, 'Mất kết nối tới server.');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      showErrorToast(
+        set,
+        msg.includes('Method does not exist')
+          ? 'Máy chủ chưa cập nhật bản mới, chức năng này chưa dùng được.'
+          : 'Mất kết nối tới server.'
+      );
     }
   },
 
