@@ -302,6 +302,8 @@ class SoundService {
   private viVoice: SpeechSynthesisVoice | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
 
+  /** Tốc độ đọc: 1 = bình thường. Tăng số này để đọc nhanh hơn. */
+  private static readonly SPEECH_SPEED = 1.35;
   private voicesListening = false;
   /** Nạp danh sách giọng (bất đồng bộ trên Chrome / điện thoại) và theo dõi khi danh sách thay đổi. */
   private loadVoices() {
@@ -338,6 +340,8 @@ class SoundService {
       audio.pause();
       audio.src = url;
       audio.volume = 0.95;
+      audio.defaultPlaybackRate = SoundService.SPEECH_SPEED;
+      audio.playbackRate = SoundService.SPEECH_SPEED;
       this.fallbackAudio = audio;
       void audio.play().catch(() => {});
     } catch {
@@ -367,7 +371,8 @@ class SoundService {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
       utter.voice = this.viVoice;
-      utter.rate = mood === 'lucky' ? 1.05 : mood === 'unlucky' ? 0.95 : 1.0;
+      const speed = SoundService.SPEECH_SPEED;
+      utter.rate = mood === 'lucky' ? speed * 1.05 : mood === 'unlucky' ? speed * 0.95 : speed;
       utter.pitch = mood === 'lucky' ? 1.1 : mood === 'unlucky' ? 0.92 : 1.0;
       utter.volume = 0.95;
       if (synth.speaking || synth.pending) {
