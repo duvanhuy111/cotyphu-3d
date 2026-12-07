@@ -3,13 +3,30 @@ const BGM_URL = `${import.meta.env.BASE_URL}audio/nhac_nen.mp3`;
 const BGM_VOLUME_KEY = 'cotyphu_bgm_volume_v2';
 const BGM_DEFAULT_VOLUME = 0.2;
 
-/** Nhạc kết quả: random 1 bài khi thắng / khi phá sản. */
-const RESULT_TRACKS = {
-  win: [1, 2, 3, 4].map((i) => `${import.meta.env.BASE_URL}audio/thang/thang${i}.mp3`),
-  lose: [1, 2, 3, 4, 5, 6].map((i) => `${import.meta.env.BASE_URL}audio/thua/thua${i}.mp3`),
+/** Các loại nhạc sự kiện: mỗi lần phát random 1 bài trong thư mục tương ứng (public/audio/<tên>/1.mp3, 2.mp3…). */
+export type SfxKind = 'win' | 'lose' | 'jail' | 'money' | 'visit' | 'lucky' | 'unlucky' | 'warn';
+const SFX_DIRS: Record<SfxKind, { dir: string; count: number }> = {
+  win: { dir: 'thang', count: 6 },
+  lose: { dir: 'thua', count: 7 },
+  jail: { dir: 'vo_tu', count: 4 },
+  money: { dir: 'tien', count: 6 },
+  visit: { dir: 'tham_tu', count: 2 },
+  lucky: { dir: 'hen', count: 2 },
+  unlucky: { dir: 'xui', count: 2 },
+  warn: { dir: 'nguy_co', count: 2 },
 };
+const sfxUrl = (kind: SfxKind, n: number) => `${import.meta.env.BASE_URL}audio/${SFX_DIRS[kind].dir}/${n}.mp3`;
 /** Hệ số giảm nhạc nền khi có người đang nói trên Voice Chat */
 const BGM_DUCK_FACTOR = 0.22;
+
+function once(fn?: () => void): () => void {
+  let called = false;
+  return () => {
+    if (called) return;
+    called = true;
+    fn?.();
+  };
+}
 
 class SoundService {
   private static loadBgmVolume(): number {
@@ -138,30 +155,43 @@ class SoundService {
     }
   }
 
-  /** Phát ngẫu nhiên 1 bài nhạc thắng hoặc thua (nhạc nền tạm nhỏ lại trong lúc phát). */
-  playResultMusic(kind: 'win' | 'lose') {
-    if (!this.enabled) return;
+  /**
+   * Phát 1 bài nhạc sự kiện (random trong thư mục của loại đó). Nhạc nền tạm nhỏ lại trong lúc phát.
+   * @param pick  nếu có: chọn bài theo số này (cùng số => mọi máy phát cùng 1 bài), không có thì random.
+   * @param onDone gọi 1 lần khi phát xong (hoặc không phát được / hiệu ứng đang tắt).
+   */
+  playSfx(kind: SfxKind, opts: { pick?: number; onDone?: () => void } = {}) {
+    const { count } = SFX_DIRS[kind];
+    const done = once(opts.onDone);
+    if (!this.enabled) { done(); return; }
     try {
-      const list = RESULT_TRACKS[kind];
-      const url = list[Math.floor(Math.random() * list.length)];
+      const n = opts.pick !== undefined ? (Math.abs(Math.floor(opts.pick)) % count) + 1 : Math.floor(Math.random() * count) + 1;
       const audio = this.resultAudio ?? new Audio();
       this.resultAudio = audio;
       audio.pause();
       audio.onended = audio.onerror = () => {
         this.resultPlaying = false;
         this.applyBgmGain(0.3);
+        done();
       };
-      audio.src = url;
+      audio.src = sfxUrl(kind, n);
       audio.volume = 0.9;
       this.resultPlaying = true;
       this.applyBgmGain(0.05);
       void audio.play().catch(() => {
         this.resultPlaying = false;
         this.applyBgmGain(0.1);
+        done();
       });
     } catch {
       this.resultPlaying = false;
+      done();
     }
+  }
+
+  /** Giữ tên cũ cho nhạc thắng / thua. */
+  playResultMusic(kind: 'win' | 'lose', onDone?: () => void) {
+    this.playSfx(kind, { onDone });
   }
 
   /** Mức âm lượng thực tế của nhạc nền: tắt = 0, đang có người nói Voice Chat thì hạ nhỏ. */
@@ -364,7 +394,7 @@ class SoundService {
     return vi.sort((a, b) => score(b) - score(a))[0];
   }
 
-  private speakViaOnlineTts(text: string) {
+  private speakViaOnlineTts(text: string, onDone?: () => void) {
     try {
       const url =
         'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' +
@@ -377,9 +407,10 @@ class SoundService {
       audio.defaultPlaybackRate = SoundService.SPEECH_SPEED;
       audio.playbackRate = SoundService.SPEECH_SPEED;
       this.fallbackAudio = audio;
-      void audio.play().catch(() => {});
+      audio.onended = audio.onerror = () => onDone?.();
+      void audio.play().catch(() => onDone?.());
     } catch {
-      // bỏ qua
+      onDone?.();
     }
   }
 
@@ -387,10 +418,23 @@ class SoundService {
    * Đọc giọng Tiếng Việt. Nếu máy không có giọng vi-VN (vd Chrome/Windows chưa cài)
    * thì dùng TTS online tiếng Việt, không để trình duyệt đọc bằng giọng Anh.
    */
-  speakVietnamese(text: string, mood: 'lucky' | 'unlucky' | 'neutral' = 'neutral') {
-    if (!this.voiceAnnouncerEnabled || typeof window === 'undefined') return;
+  /**
+   * @param onDone gọi 1 lần khi ĐỌC XONG (hoặc đọc không được / giọng đọc đang tắt),
+   *               dùng để phát nhạc ngay sau lời thông báo.
+   */
+  speakVietnamese(text: string, mood: 'lucky' | 'unlucky' | 'neutral' = 'neutral', onDone?: () => void) {
+    let finished = false;
+    // Phòng khi trình duyệt không bao giờ báo 'đọc xong': tối đa 15 giây
+    const safety = onDone ? window.setTimeout(() => done(), 15000) : 0;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(safety);
+      onDone?.();
+    };
+    if (!this.voiceAnnouncerEnabled || typeof window === 'undefined') { done(); return; }
     if (!('speechSynthesis' in window)) {
-      this.speakViaOnlineTts(text);
+      this.speakViaOnlineTts(text, done);
       return;
     }
     try {
@@ -399,7 +443,7 @@ class SoundService {
       if (!this.viVoice) {
         // Máy KHÔNG có giọng tiếng Việt (hoặc danh sách giọng chưa nạp xong):
         // đọc bằng giọng Việt online, tuyệt đối không để máy đọc bằng giọng Anh.
-        this.speakViaOnlineTts(text);
+        this.speakViaOnlineTts(text, done);
         return;
       }
       const utter = new SpeechSynthesisUtterance(text);
@@ -409,6 +453,7 @@ class SoundService {
       utter.rate = mood === 'lucky' ? speed * 1.05 : mood === 'unlucky' ? speed * 0.95 : speed;
       utter.pitch = mood === 'lucky' ? 1.1 : mood === 'unlucky' ? 0.92 : 1.0;
       utter.volume = 0.95;
+      utter.onend = utter.onerror = () => done();
       if (synth.speaking || synth.pending) {
         synth.cancel();
         // Chrome Android hay "nuốt" câu nói nếu speak() ngay sau cancel()
@@ -418,7 +463,7 @@ class SoundService {
         synth.speak(utter);
       }
     } catch {
-      this.speakViaOnlineTts(text);
+      this.speakViaOnlineTts(text, done);
     }
   }
 }

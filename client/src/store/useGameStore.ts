@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { TILE_MAP } from '../data/boardTiles';
 import { gameClient } from '../services/signalrClient';
 import { voiceService } from '../services/voiceService';
-import { soundService } from '../services/soundService';
+import { soundService, type SfxKind } from '../services/soundService';
 import type { MoneyTransferAnim } from '../scene/MoneyTransferEffect';
 import { formatMoney, type GameEvent, type GameStateDto, type HouseRules } from '../types/game';
 
@@ -215,6 +215,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
       // Người chơi này vừa thắng / vừa thua -> phát nhạc riêng thay cho tiếng chuông + giọng đọc
       let resultMusicPlayed = false;
+      // Việc làm ngay SAU khi đọc xong lời thông báo (vd phát nhạc thắng)
+      let afterSpeech: (() => void) | null = null;
+      // Nhạc sự kiện (mp3). Mỗi máy chỉ phát 1 bài ưu tiên cao nhất trong số các bài dành cho mình.
+      // audience: 'all' = mọi người cùng nghe; còn lại = chỉ máy của người chơi có id đó nghe.
+      const sfxCandidates: { prio: number; kind: SfxKind; audience: string; pick?: number }[] = [];
+      const addSfx = (prio: number, kind: SfxKind, audience: string, pick?: number) =>
+        sfxCandidates.push({ prio, kind, audience, pick });
+      // Nhạc dành cho CẢ PHÒNG: chọn bài theo số tính từ nội dung sự kiện + phiên bản ván,
+      // nên mọi máy đều ra cùng 1 bài (vẫn đổi bài giữa các lần).
+      const sharedPick = (msg: string) => {
+        let h = get().gameState?.version ?? 0;
+        for (let i = 0; i < msg.length; i++) h = (h * 31 + msg.charCodeAt(i)) >>> 0;
+        return h;
+      };
       let pendingDicePath = false;
       for (const ev of events) {
         const d = ev.data ?? {};
@@ -250,13 +264,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
           const toTile = TILE_MAP[Number(d.to ?? 0)];
           if (toTile?.id === 25) {
-            soundService.playSafeChime();
+            addSfx(60, 'visit', String(d.playerId ?? turnPlayerId));
             spokenText = 'May quá, chỉ là ghé thăm tù thôi, an toàn tuyệt đối!';
             spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
           }
         } else if (ev.type === 'PassedStart') {
-          soundService.playLuckyFanfare();
+          addSfx(30, 'money', 'all', sharedPick(ev.message));
           const to = slotOf(d.playerId);
           const amt = Number(d.amount ?? 2000);
           if (to >= 0) spawnTransfer('bank', to, amt);
@@ -264,7 +278,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'MoneyGained' || ev.type === 'CollectedFromAll') {
-          soundService.playLuckyFanfare();
+          addSfx(30, 'money', 'all', sharedPick(ev.message));
           const to = slotOf(d.playerId);
           const amt = Number(d.amount ?? 1000);
           if (to >= 0) spawnTransfer('bank', to, amt);
@@ -292,7 +306,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'lucky';
         } else if (ev.type === 'FeePaid' || ev.type === 'MoneyStolen') {
-          soundService.playUnluckyTrombone();
+          addSfx(30, 'money', 'all', sharedPick(ev.message));
           const from = slotOf(d.from);
           const to = slotOf(d.to);
           const amt = Number(d.amount ?? 1000);
@@ -302,26 +316,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenFor = String((ev.type === 'MoneyStolen' ? d.to : d.from) ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'TaxPaid') {
-          soundService.playUnluckyTrombone();
+          addSfx(50, 'unlucky', 'all', sharedPick(ev.message));
           const from = slotOf(d.playerId);
           const amt = Number(d.amount ?? 1000);
           if (from >= 0) spawnTransfer(from, 'bank', amt);
           spokenText = `Tiếc quá đi mất! Phải nộp ${formatMoney(amt)} tiền thuế rồi!`;
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
+        } else if (ev.type === 'BankruptcyWarning') {
+          // 1 người chơi khác lên tiếng báo động, cả phòng cùng nghe (cùng 1 bài nhờ số 'track' từ server)
+          addSfx(80, 'warn', 'all', Number(d.track ?? 0));
         } else if (ev.type === 'InsufficientFunds') {
-          soundService.playUnluckyTrombone();
           spokenText = 'Ôi toang rồi! Không đủ tiền mặt, hãy cầm cố hoặc bán bớt tầng nhé!';
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerJailed') {
-          soundService.playUnluckyTrombone();
+          addSfx(70, 'jail', String(d.playerId ?? turnPlayerId));
           spokenText = 'Ôi xui quá! Bị đưa vào tù rồi, phải nghỉ hai lượt đi nhé!';
           spokenFor = String(d.playerId ?? turnPlayerId);
           spokenMood = 'unlucky';
         } else if (ev.type === 'PlayerBankrupt') {
           if (String(d.playerId ?? '') === get().playerId) {
-            soundService.playResultMusic('lose');
+            addSfx(100, 'lose', String(d.playerId));
             resultMusicPlayed = true;
           } else {
             soundService.playUnluckyTrombone();
@@ -336,8 +352,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
           spokenMood = 'lucky';
         } else if (ev.type === 'GameOver') {
           if (String(d.winnerId ?? '') === get().playerId) {
-            soundService.playResultMusic('win');
-            resultMusicPlayed = true;
+            // Người thắng: thông báo chiến thắng trước, đọc xong thì phát nhạc thắng
+            afterSpeech = () => soundService.playResultMusic('win');
           } else if (!resultMusicPlayed) {
             soundService.playVictory();
           }
@@ -348,7 +364,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const title = String(ev.data.title ?? 'Thẻ bài');
           const description = String(ev.data.description ?? ev.message);
           const descLower = `${title} ${description}`.toLowerCase();
-          const isUnluckyCard =
+          const isUnluckyByText =
             descLower.includes('nộp') ||
             descLower.includes('phạt') ||
             descLower.includes('vào tù') ||
@@ -358,14 +374,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
             descLower.includes('đóng quỹ') ||
             descLower.includes('chi phí') ||
             descLower.includes('bao cả hội');
+          const isUnluckyCard = typeof ev.data.lucky === 'boolean' ? !ev.data.lucky : isUnluckyByText;
 
           if (isUnluckyCard) {
-            soundService.playUnluckyTrombone();
+            addSfx(50, 'unlucky', 'all', sharedPick(ev.message + title));
             spokenText = `Ôi tiếc quá! ${title}. ${description}`;
             spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'unlucky';
           } else {
-            soundService.playLuckyFanfare();
+            addSfx(50, 'lucky', 'all', sharedPick(ev.message + title));
             spokenText = `Chúc mừng may mắn! ${title}. ${description}`;
             spokenFor = String(d.playerId ?? turnPlayerId);
             spokenMood = 'lucky';
@@ -385,9 +402,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }
       }
 
-      // Chỉ máy của người chơi gặp sự kiện mới đọc giọng (người khác chỉ nghe hiệu ứng âm thanh)
-      if (spokenText && !resultMusicPlayed && (spokenFor === 'all' || spokenFor === get().playerId)) {
-        soundService.speakVietnamese(spokenText, spokenMood);
+      const myId = get().playerId;
+      // Chỉ máy của người chơi gặp sự kiện mới đọc giọng
+      const speakNow =
+        !!spokenText && !resultMusicPlayed && (spokenFor === 'all' || spokenFor === myId);
+      const speak = (after?: () => void) => soundService.speakVietnamese(spokenText ?? '', spokenMood, after);
+      // Bài nhạc ưu tiên cao nhất dành cho máy này
+      const sfx = sfxCandidates
+        .filter((c) => c.audience === 'all' || c.audience === myId)
+        .sort((a, b) => b.prio - a.prio)[0];
+
+      if (afterSpeech) {
+        // Người thắng: thông báo chiến thắng trước, đọc xong thì phát nhạc thắng
+        if (speakNow) speak(afterSpeech);
+        else (afterSpeech as () => void)();
+      } else if (sfx) {
+        // Phát nhạc trước, hết nhạc mới tới lời đọc (nếu có) để không đè lên nhau
+        soundService.playSfx(sfx.kind, { pick: sfx.pick, onDone: speakNow ? () => speak() : undefined });
+      } else if (speakNow) {
+        speak();
       }
 
       set((s) => ({ eventLog: [...events.reverse(), ...s.eventLog].slice(0, 25) }));

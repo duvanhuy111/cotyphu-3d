@@ -22,7 +22,20 @@ public sealed record CardDefinition(
     int AmountMillion = 0,
     int TargetTileId = 0,
     int RelativeSteps = 0
-);
+)
+{
+    /// <summary>
+    /// Thẻ này là "hên" hay "xui" với người rút? (dùng để chọn nhạc / giọng đọc).
+    /// Xui: phải trả tiền, vào tù, hoặc bị lùi ô. Còn lại là hên.
+    /// </summary>
+    public bool IsLucky => Effect switch
+    {
+        CardEffectType.PayMoney or CardEffectType.PayPerFloor or CardEffectType.PayPerCity
+            or CardEffectType.PayEachPlayer or CardEffectType.GoToJail => false,
+        CardEffectType.MoveRelative => RelativeSteps >= 0,
+        _ => true
+    };
+}
 
 public sealed record PendingDebt(
     string DebtorId,

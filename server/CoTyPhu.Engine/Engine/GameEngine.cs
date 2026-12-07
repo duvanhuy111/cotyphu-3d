@@ -905,6 +905,18 @@ public sealed class GameEngine
             events.Add(new GameEvent("InsufficientFunds",
                 $"{debtor.Name} cần trả {FeeCalculator.FormatMoney(amountMillion)} ({reason}) nhưng chỉ có {FeeCalculator.FormatMoney(debtor.MoneyMillion)}!",
                 new() { ["playerId"] = debtor.Id, ["needed"] = amountMillion, ["current"] = debtor.MoneyMillion }));
+
+            // Có người sắp phá sản: 1 người chơi khác (chưa có nguy cơ) lên tiếng, cả phòng cùng nghe
+            var shouters = state.Players.Where(p => !p.IsBankrupt && p.Id != debtor.Id).ToList();
+            var connected = shouters.Where(p => p.IsConnected).ToList();
+            var pool = connected.Count > 0 ? connected : shouters;
+            if (pool.Count > 0)
+            {
+                var shouter = pool[_rng.Next(pool.Count)];
+                events.Add(new GameEvent("BankruptcyWarning",
+                    $"{shouter.Name} la lên: {debtor.Name} sắp phá sản rồi!",
+                    new() { ["debtorId"] = debtor.Id, ["shouterId"] = shouter.Id, ["track"] = _rng.Next(1000) }));
+            }
         }
     }
 

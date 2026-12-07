@@ -217,6 +217,40 @@ public sealed class GameEngineRulesTests
     }
 
     [Fact]
+    public void InsufficientFunds_ShouldEmitBankruptcyWarning_FromAnotherPlayer()
+    {
+        var (state, engine) = CreateStartedGame(3);
+        state.Ownerships[8] = new OwnershipState { TileId = 8, OwnerId = "p2", Floors = 4 };
+        state.Players[0].MoneyMillion = 1_000;
+        state.Players[0].Position = 5;
+        foreach (var p in state.Players) p.IsConnected = true;
+
+        var res = engine.RollDice(state, "p1", (1, 2)); // -> Hà Nội, thiếu tiền
+        Assert.Equal(TurnPhase.PayDebt, state.Phase);
+        var warn = Assert.Single(res.Events, e => e.Type == "BankruptcyWarning");
+        Assert.Equal("p1", warn.Data!["debtorId"]);
+        Assert.Contains((string)warn.Data["shouterId"]!, new[] { "p2", "p3" }); // không phải người sắp phá sản
+    }
+
+    [Fact]
+    public void Cards_ChanceAndChest_AreMixedLuckyAndUnlucky()
+    {
+        // Cả Cơ Hội lẫn Khí Vận đều có hên lẫn xui (không phải toàn hên)
+        foreach (var deck in new[] { CardDecks.ChanceCards, CardDecks.ChestCards })
+        {
+            Assert.Equal(16, deck.Count);
+            var unlucky = deck.Where(c => !c.IsLucky).Select(c => c.Id).ToList();
+            Assert.InRange(unlucky.Count, 4, 8);
+            Assert.InRange(deck.Count(c => c.IsLucky), 8, 12);
+        }
+        Assert.False(CardDecks.ChanceCards.Single(c => c.Id == "CH11").IsLucky); // vào tù
+        Assert.False(CardDecks.ChanceCards.Single(c => c.Id == "CH10").IsLucky); // lùi 3 ô
+        Assert.True(CardDecks.ChanceCards.Single(c => c.Id == "CH07").IsLucky);  // nhận cổ tức
+        Assert.False(CardDecks.ChestCards.Single(c => c.Id == "KV11").IsLucky);  // sửa xe nộp 1 tỷ
+        Assert.True(CardDecks.ChestCards.Single(c => c.Id == "KV10").IsLucky);   // trúng xổ số
+    }
+
+    [Fact]
     public void Debt_Mortgage_And_Bankruptcy_ShouldEndGameCorrectly()
     {
         var (state, engine) = CreateStartedGame(2);

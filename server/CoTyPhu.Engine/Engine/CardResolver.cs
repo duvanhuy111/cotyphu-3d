@@ -25,7 +25,8 @@ internal static class CardResolver
                 ["cardId"] = card.Id,
                 ["deck"] = card.Deck.ToString(),
                 ["title"] = card.Title,
-                ["description"] = card.Description
+                ["description"] = card.Description,
+                ["lucky"] = card.IsLucky
             }));
 
         switch (card.Effect)
