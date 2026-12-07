@@ -53,8 +53,8 @@ export function Board32({
       <FestivalBackdrop />
 
       {/* Đế bàn cờ 3D dày dặn bo viền vàng đồng sang trọng trên nền đêm lễ hội */}
-      <mesh position={[0, -0.32, 0]} receiveShadow castShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.62, 0.62, BOARD_SPAN + 0.62]} />
+      <mesh position={[0, -0.66, 0]} receiveShadow castShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.62, 1.3, BOARD_SPAN + 0.62]} />
         <meshStandardMaterial color="#312e81" roughness={0.4} metalness={0.25} />
       </mesh>
       <mesh position={[0, 0.0, 0]} receiveShadow>

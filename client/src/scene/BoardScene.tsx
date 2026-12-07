@@ -31,11 +31,11 @@ const BOARD_W = 13.3; // cạnh đế bàn cờ
  */
 function getResponsiveOverviewPos(width: number, height: number): [number, number, number] {
   const aspect = width / Math.max(1, height);
-  const elev = aspect < 0.85 ? 56 : 50; // độ nâng góc nhìn
+  const elev = aspect < 0.85 ? 52 : 38; // màn ngang: góc thấp, bàn dẹt rộng như ZingPlay
   const el = (elev * Math.PI) / 180;
   const diag = BOARD_W * Math.SQRT2;
-  const needH = diag * Math.sin(el) + 2.4; // + chừa chỗ cho quân cờ, nhà và HUD
-  const needW = diag + 1.2;
+  const needH = diag * Math.sin(el) + 1.0; // sát mép màn hình, HUD đè lên 4 góc
+  const needW = diag * (aspect < 0.85 ? 0.82 : 0.95); // cho phép tràn nhẹ 2 đầu hình thoi
   const t = 2 * Math.tan((CAMERA_FOV * Math.PI) / 360);
   const d = Math.max(needH / t, needW / (t * aspect));
   const h = d * Math.cos(el) / Math.SQRT2;
