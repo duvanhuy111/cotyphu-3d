@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Text } from '@react-three/drei';
+import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BoardTileMeta } from '../data/boardTiles';
 import type { OwnershipDto } from '../types/game';
 import { formatMoney } from '../types/game';
-import { getTileInwardDir, getTileRotationY, getTileWorldPos, TILE_SIZE } from './boardCoords';
+import { getTileFootprint, getTileInwardDir, getTileWorldPos, TILE_D, TILE_H } from './boardCoords';
 import { BuildingMesh } from './BuildingMesh';
 import { getTileBounceState } from './tileImpact';
 
@@ -14,45 +14,80 @@ interface TileMeshProps {
   ownership?: OwnershipDto;
   ownerColor?: string;
   canBusClick: boolean;
-  stepAhead?: number; // 1..12 nếu nằm phía trước quân cờ đang tới lượt
+  /** Số bước (1..12) nếu ô nằm trên đường đi của lần tung xúc xắc vừa rồi */
+  stepAhead?: number;
+  /** Ô đích của lần tung vừa rồi */
+  isMoveTarget?: boolean;
   onSelectTile: (tileId: number) => void;
 }
 
-export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, onSelectTile }: TileMeshProps) {
+const GAP = 0.07;
+const TOP_T = 0.09; // độ dày lớp mặt ô sáng màu
+
+function shade(hex: string, k: number): string {
+  const c = new THREE.Color(hex);
+  c.multiplyScalar(k);
+  return `#${c.getHexString()}`;
+}
+
+/**
+ * Chọn góc xoay chữ để chữ chạy theo hướng `dir` (trên mặt đất) và luôn đọc xuôi
+ * khi nhìn bàn cờ hình thoi từ phía trước (camera ở hướng +x,+z).
+ */
+function readableAngle(dirX: number, dirZ: number): number {
+  let theta = Math.atan2(-dirZ, dirX);
+  // vector "đỉnh chữ" = (-sinθ, -cosθ); phải hướng ra xa camera (-x,-z)
+  if (Math.sin(theta) + Math.cos(theta) < 0) theta += Math.PI;
+  return theta;
+}
+
+export function TileMesh({
+  tile,
+  ownership,
+  ownerColor,
+  canBusClick,
+  stepAhead,
+  isMoveTarget,
+  onSelectTile,
+}: TileMeshProps) {
   const [hovered, setHovered] = useState(false);
   const tileGroupRef = useRef<THREE.Group>(null);
-  const pulseRef = useRef<THREE.Mesh>(null);
+  const topRef = useRef<THREE.Mesh>(null);
 
   const [x, , z] = getTileWorldPos(tile.id);
-  const rotY = getTileRotationY(tile.id);
-  // Nhìn hình thoi từ phía trước: 2 cạnh phía xa sẽ bị lộn ngược chữ -> xoay thêm 180° cho thuận mắt
-  const flipText = Math.abs(rotY - Math.PI) < 1e-3 || Math.abs(rotY + Math.PI / 2) < 1e-3;
-  const textRotY = flipText ? rotY + Math.PI : rotY;
-  const fy = flipText ? -1 : 1;
+  const [sx, sz] = getTileFootprint(tile.id);
   const [inX, inZ] = getTileInwardDir(tile.id);
   const isCorner = tile.type === 'Start' || tile.type === 'Jail' || tile.type === 'Bus' || tile.type === 'Visit';
   const isWheelTile = tile.type === 'Chance' || tile.type === 'Chest';
   const isBuyable = tile.type === 'City' || tile.type === 'Resort';
 
+  // Ô thường: chữ chạy dọc theo chiều sâu ô. Ô góc: chữ quay thẳng về camera.
+  const textTheta = isCorner ? Math.PI / 4 : readableAngle(inX, inZ);
+  // Hướng ra ngoài bàn cờ (để đặt số bước)
+  const outward = useMemo<[number, number]>(() => {
+    if (!isCorner) return [-inX, -inZ];
+    return [Math.sign(x) / Math.SQRT2, Math.sign(z) / Math.SQRT2];
+  }, [isCorner, inX, inZ, x, z]);
+
   useFrame(({ clock }) => {
     const { yOffset, glow } = getTileBounceState(tile.id);
+    if (tileGroupRef.current) tileGroupRef.current.position.y = yOffset;
 
-    if (tileGroupRef.current) {
-      tileGroupRef.current.position.y = yOffset;
-    }
-
-    if (pulseRef.current) {
-      const mat = pulseRef.current.material as THREE.MeshStandardMaterial;
+    if (topRef.current) {
+      const mat = topRef.current.material as THREE.MeshStandardMaterial;
+      const t = clock.getElapsedTime();
       if (canBusClick) {
-        const s = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 5.5);
         mat.emissive.set('#facc15');
-        mat.emissiveIntensity = 0.35 + s * 0.55;
+        mat.emissiveIntensity = 0.35 + (0.5 + 0.5 * Math.sin(t * 5.5)) * 0.55;
+      } else if (isMoveTarget) {
+        mat.emissive.set('#fde047');
+        mat.emissiveIntensity = 0.25 + (0.5 + 0.5 * Math.sin(t * 6)) * 0.45;
       } else if (glow > 0.01) {
         mat.emissive.set('#fde047');
         mat.emissiveIntensity = glow * 0.55;
       } else if (hovered) {
         mat.emissive.set('#ffffff');
-        mat.emissiveIntensity = 0.22;
+        mat.emissiveIntensity = 0.18;
       } else {
         mat.emissive.set('#000000');
         mat.emissiveIntensity = 0;
@@ -60,13 +95,15 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
     }
   });
 
-  // Phong cách ZingPlay (Ảnh 2): Ô địa danh tô ĐẬM màu nhóm để chữ TRẮNG IN HOA đọc cực rõ trên điện thoại!
-  const tileSurfaceColor = useMemo(() => {
+  // Ô địa danh tô ĐẬM màu nhóm, chữ TRẮNG IN HOA
+  const topColor = useMemo(() => {
     if (ownership?.mortgaged) return '#64748b';
     if (isCorner || isBuyable) return tile.color;
     if (tile.type === 'Tax') return '#ef4444';
-    return '#f8fafc';
+    return '#f1f5f9';
   }, [ownership?.mortgaged, isCorner, isBuyable, tile.color, tile.type]);
+  const sideColor = useMemo(() => shade(topColor, 0.62), [topColor]);
+  const darkText = isWheelTile;
 
   const priceLabel = useMemo(() => {
     if (tile.type === 'Tax') return '1 TỶ';
@@ -77,6 +114,13 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
     }
     return formatMoney(tile.buyPrice).toUpperCase();
   }, [tile, ownership]);
+
+  const cornerSub =
+    tile.id === 1 ? '+2 TỶ' : tile.id === 9 ? 'GIỮ 2 LƯỢT' : tile.id === 17 ? 'BAY BẤT KỲ' : tile.id === 25 ? 'AN TOÀN' : '';
+
+  const w = sx - GAP;
+  const d = sz - GAP;
+  const textMax = isCorner ? TILE_D - 0.25 : TILE_D - 0.3;
 
   return (
     <group
@@ -96,79 +140,92 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
         document.body.style.cursor = 'default';
       }}
     >
-      {/* Khối ô 3D dày dặn, màu nổi bật kiểu ZingPlay */}
-      <mesh ref={pulseRef} position={[0, 0.1, 0]} receiveShadow castShadow>
-        <boxGeometry args={[TILE_SIZE - 0.06, 0.2, TILE_SIZE - 0.06]} />
-        <meshStandardMaterial color={tileSurfaceColor} roughness={0.38} metalness={0.05} />
-      </mesh>
+      {/* Thân khối ô dày (mặt bên tối hơn cho cảm giác nổi khối) */}
+      <RoundedBox args={[w, TILE_H - TOP_T * 0.5, d]} radius={0.06} smoothness={3} position={[0, (TILE_H - TOP_T * 0.5) / 2, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={sideColor} roughness={0.55} />
+      </RoundedBox>
 
-      {/* Viền phát sáng màu CHỦ SỞ HỮU bao quanh mép ô khi đã được mua */}
-      {ownerColor && (
-        <mesh position={[0, 0.205, 0]}>
-          <boxGeometry args={[TILE_SIZE - 0.02, 0.02, TILE_SIZE - 0.02]} />
-          <meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.45} transparent opacity={0.35} />
+      {/* Mặt ô sáng màu */}
+      <RoundedBox
+        ref={topRef}
+        args={[w - 0.04, TOP_T, d - 0.04]}
+        radius={0.04}
+        smoothness={3}
+        position={[0, TILE_H - TOP_T / 2, 0]}
+        receiveShadow
+      >
+        <meshStandardMaterial color={topColor} roughness={0.42} />
+      </RoundedBox>
+
+      {/* Dải màu chủ sở hữu ở mép trong của ô */}
+      {ownerColor && !isCorner && (
+        <mesh position={[inX * (TILE_D / 2 - 0.2), TILE_H + 0.006, inZ * (TILE_D / 2 - 0.2)]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[inX !== 0 ? 0.3 : w - 0.12, inZ !== 0 ? 0.3 : d - 0.12]} />
+          <meshBasicMaterial color={ownerColor} toneMapped={false} />
         </mesh>
       )}
 
-      {/* Chữ TRẮNG TO ĐẬM trên mặt ô (dễ đọc trên điện thoại 6 inch!) */}
-      <group position={[0, 0.212, 0]} rotation={[-Math.PI / 2, 0, textRotY]}>
+      {/* Chữ trên mặt ô */}
+      <group position={[0, TILE_H + 0.012, 0]} rotation={[-Math.PI / 2, 0, textTheta]}>
         <Text
-          position={[0, fy * (isWheelTile ? 0 : isCorner ? 0.15 : ownership ? -0.1 : 0.12), 0.01]}
-          fontSize={isCorner ? 0.27 : 0.27}
+          position={[0, isCorner ? (cornerSub ? 0.16 : 0) : priceLabel ? 0.2 : 0, 0]}
+          fontSize={isCorner ? 0.36 : 0.31}
           fontWeight={900}
-          maxWidth={1.3}
-          lineHeight={1.05}
+          maxWidth={textMax}
+          lineHeight={1}
           textAlign="center"
-          color={isWheelTile ? '#0f172a' : '#ffffff'}
+          color={darkText ? '#0f172a' : '#ffffff'}
           anchorX="center"
           anchorY="middle"
-          outlineWidth={isWheelTile ? 0.014 : 0.026}
-          outlineColor={isWheelTile ? '#ffffff' : '#0f172a'}
+          outlineWidth={darkText ? 0 : 0.028}
+          outlineColor="#0f172a"
         >
           {tile.name.toUpperCase()}
         </Text>
 
         {!isCorner && priceLabel && (
           <Text
-            position={[0, fy * -0.42, 0.012]}
-            fontSize={0.25}
+            position={[0, -0.32, 0.002]}
+            fontSize={0.27}
             fontWeight={900}
             color={ownership ? '#fef08a' : '#fef9c3'}
             anchorX="center"
             anchorY="middle"
-            outlineWidth={0.02}
+            outlineWidth={0.026}
             outlineColor="#0f172a"
           >
             {priceLabel}
           </Text>
         )}
 
-        {tile.id === 1 && (
-          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.16} fontWeight={900} color="#fef08a" outlineWidth={0.02} outlineColor="#0f172a" anchorX="center" anchorY="middle">
-            +2 TỶ
-          </Text>
-        )}
-        {tile.id === 9 && (
-          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#fde68a" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
-            GIỮ 2 LƯỢT
-          </Text>
-        )}
-        {tile.id === 17 && (
-          <Text position={[0, fy * -0.24, 0.01]} fontSize={0.13} fontWeight={800} color="#e0f2fe" outlineWidth={0.016} outlineColor="#0f172a" anchorX="center" anchorY="middle">
-            BAY BẤT KỲ
+        {isCorner && cornerSub && (
+          <Text
+            position={[0, -0.26, 0.002]}
+            fontSize={0.2}
+            fontWeight={900}
+            color="#fef08a"
+            outlineWidth={0.022}
+            outlineColor="#0f172a"
+            anchorX="center"
+            anchorY="middle"
+          >
+            {cornerSub}
           </Text>
         )}
       </group>
 
-      {/* SỐ BƯỚC 1..12 MÀU VÀNG ÓNG đánh dọc mép ngoài các ô phía trước nhân vật (y hệt Ảnh 2 ZingPlay!) */}
-      {stepAhead !== undefined && stepAhead >= 1 && stepAhead <= 12 && !isCorner && (
-        <group position={[-inX * 0.88, 0.24, -inZ * 0.88]} rotation={[-Math.PI / 2, 0, Math.PI / 4]}>
+      {/* Số bước 1..N của lần tung xúc xắc vừa rồi, đặt ngay mép ngoài ô */}
+      {stepAhead !== undefined && (
+        <group
+          position={[outward[0] * (TILE_D / 2 + 0.38), TILE_H * 0.5, outward[1] * (TILE_D / 2 + 0.38)]}
+          rotation={[-Math.PI / 2, 0, Math.PI / 4]}
+        >
           <Text
-            fontSize={0.4}
+            fontSize={0.55}
             fontWeight={900}
-            color="#fde047"
-            outlineWidth={0.03}
-            outlineColor="#78350f"
+            color={isMoveTarget ? '#ffffff' : '#fde047'}
+            outlineWidth={0.05}
+            outlineColor={isMoveTarget ? '#dc2626' : '#78350f'}
             anchorX="center"
             anchorY="middle"
           >
@@ -177,15 +234,15 @@ export function TileMesh({ tile, ownership, ownerColor, canBusClick, stepAhead, 
         </group>
       )}
 
-      {/* Tòa nhà 4 cấp kiến trúc hoặc Đảo Resort 3D */}
+      {/* Nhà / Resort của chủ sở hữu ở mép trong ô */}
       {ownership && ownerColor && (tile.type === 'City' || tile.type === 'Resort') && (
         <BuildingMesh
           type={tile.type}
           floors={ownership.floors}
           ownerColor={ownerColor}
           mortgaged={ownership.mortgaged}
-          position={[inX * 0.44, 0.2, inZ * 0.44]}
-          rotationY={rotY}
+          position={[inX * 0.55, TILE_H, inZ * 0.55]}
+          rotationY={Math.atan2(-inX, -inZ)}
         />
       )}
     </group>

@@ -13,8 +13,7 @@ interface Board32Props {
   playerColors: Record<string, string>;
   canBusSelect: boolean;
   myPosition?: number;
-  activePlayerPosition?: number;
-  showStepNumbers: boolean;
+  movePath: number[];
   turnDeadlineUtc: string | null;
   onSelectTile: (tileId: number) => void;
 }
@@ -42,8 +41,7 @@ export function Board32({
   playerColors,
   canBusSelect,
   myPosition,
-  activePlayerPosition,
-  showStepNumbers,
+  movePath,
   turnDeadlineUtc,
   onSelectTile,
 }: Board32Props) {
@@ -53,12 +51,12 @@ export function Board32({
       <FestivalBackdrop />
 
       {/* Đế bàn cờ 3D dày dặn bo viền vàng đồng sang trọng trên nền đêm lễ hội */}
-      <mesh position={[0, -0.66, 0]} receiveShadow castShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.62, 1.3, BOARD_SPAN + 0.62]} />
+      <mesh position={[0, -0.19, 0]} receiveShadow castShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.5, 0.36, BOARD_SPAN + 0.5]} />
         <meshStandardMaterial color="#312e81" roughness={0.4} metalness={0.25} />
       </mesh>
       <mesh position={[0, 0.0, 0]} receiveShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.4, 0.08, BOARD_SPAN + 0.4]} />
+        <boxGeometry args={[BOARD_SPAN + 0.3, 0.08, BOARD_SPAN + 0.3]} />
         <meshStandardMaterial color="#f59e0b" roughness={0.3} metalness={0.55} />
       </mesh>
 
@@ -82,11 +80,9 @@ export function Board32({
         const ownerColor = own ? playerColors[own.ownerId] : undefined;
         const canBusClick = canBusSelect && tile.id !== myPosition;
 
-        let stepAhead: number | undefined;
-        if (showStepNumbers && activePlayerPosition !== undefined) {
-          const dist = (tile.id - activePlayerPosition + 32) % 32;
-          if (dist >= 1 && dist <= 12) stepAhead = dist;
-        }
+        const stepIdx = movePath.indexOf(tile.id);
+        const stepAhead = stepIdx >= 0 ? stepIdx + 1 : undefined;
+        const isMoveTarget = stepIdx >= 0 && stepIdx === movePath.length - 1;
 
         return (
           <TileMesh
@@ -96,6 +92,7 @@ export function Board32({
             ownerColor={ownerColor}
             canBusClick={canBusClick}
             stepAhead={stepAhead}
+            isMoveTarget={isMoveTarget}
             onSelectTile={onSelectTile}
           />
         );

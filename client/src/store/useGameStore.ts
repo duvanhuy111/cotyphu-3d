@@ -36,6 +36,8 @@ interface GameStore {
   voiceAnnouncerEnabled: boolean;
   autoFollowCamera: boolean;
   rollSeq: number;
+  /** Các ô quân cờ sẽ đi qua sau lần tung xúc xắc gần nhất (đánh số 1..N) */
+  movePath: number[];
   moneyTransfers: MoneyTransferAnim[];
 
   // Voice Chat state
@@ -103,6 +105,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   voiceAnnouncerEnabled: true,
   autoFollowCamera: true,
   rollSeq: 0,
+  movePath: [],
   moneyTransfers: [],
 
   voiceJoined: false,
@@ -187,9 +190,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       let spokenText: string | null = null;
       let spokenMood: 'lucky' | 'unlucky' | 'neutral' = 'neutral';
 
+      let pendingDicePath = false;
       for (const ev of events) {
         const d = ev.data ?? {};
         if (ev.type === 'DiceRolled') {
+          pendingDicePath = true;
           soundService.playDiceRoll();
           set((s) => ({ rollSeq: s.rollSeq + 1 }));
           if (d.isDouble) {
@@ -197,6 +202,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
             spokenMood = 'lucky';
           }
         } else if (ev.type === 'PlayerMoved') {
+          if (pendingDicePath) {
+            pendingDicePath = false;
+            const from = Number(d.from ?? 0);
+            const to = Number(d.to ?? 0);
+            const n = (to - from + 32) % 32;
+            if (n >= 1 && n <= 12) {
+              const path = Array.from({ length: n }, (_, i) => ((from - 1 + i + 1) % 32) + 1);
+              set({ movePath: path });
+              window.setTimeout(() => {
+                if (get().movePath === path) set({ movePath: [] });
+              }, n * 200 + 3500);
+            }
+          }
           const toTile = TILE_MAP[Number(d.to ?? 0)];
           if (toTile?.id === 25) {
             soundService.playSafeChime();

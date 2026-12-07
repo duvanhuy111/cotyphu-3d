@@ -12,10 +12,10 @@ interface WealthPileProps {
 
 // 4 vị trí ôm sát 4 cạnh ngoài bàn cờ (gần hơn kiểu ZingPlay để luôn nằm trọn trong khung hình điện thoại!)
 export const PILE_LAYOUT: { pos: [number, number, number]; rotY: number }[] = [
-  { pos: [-7.35, -0.04, -0.25], rotY: Math.PI / 2 },  // P1: Trên-Trái
-  { pos: [0.25, -0.04, -7.35], rotY: 0 },             // P2: Trên-Phải
-  { pos: [-0.25, -0.04, 7.35], rotY: Math.PI },       // P3: Dưới-Trái
-  { pos: [7.35, -0.04, 0.25], rotY: -Math.PI / 2 },   // P4: Dưới-Phải
+  { pos: [-8.25, -0.04, -0.25], rotY: Math.PI / 2 },  // P1: Trên-Trái
+  { pos: [0.25, -0.04, -8.25], rotY: 0 },             // P2: Trên-Phải
+  { pos: [-0.25, -0.04, 8.25], rotY: Math.PI },       // P3: Dưới-Trái
+  { pos: [8.25, -0.04, 0.25], rotY: -Math.PI / 2 },   // P4: Dưới-Phải
 ];
 
 export function getWealthPileWorldPos(slotIndex: number): [number, number, number] {

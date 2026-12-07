@@ -11,6 +11,7 @@ import { Dice3D } from './Dice3D';
 import { WealthPile } from './WealthPile';
 import { MoneyTransferEffect, type MoneyTransferAnim } from './MoneyTransferEffect';
 import { pawnCameraTracker } from './cameraTracker';
+import { BOARD_SPAN } from './boardCoords';
 
 interface BoardSceneProps {
   gameState: GameStateDto;
@@ -18,11 +19,12 @@ interface BoardSceneProps {
   resetCameraCount: number;
   autoFollowCamera: boolean;
   rollSeq: number;
+  movePath: number[];
   moneyTransfers: MoneyTransferAnim[];
   onSelectTile: (tileId: number) => void;
 }
 
-const BOARD_W = 13.3; // cạnh đế bàn cờ
+const BOARD_W = BOARD_SPAN + 0.5; // cạnh đế bàn cờ
 const CAM_DIST = 40;
 
 /** Góc nhìn isometric hình thoi (xoay 45°) giống ZingPlay */
@@ -163,6 +165,7 @@ export const BoardScene = memo(function BoardScene({
   resetCameraCount,
   autoFollowCamera,
   rollSeq,
+  movePath,
   moneyTransfers = [],
   onSelectTile,
 }: BoardSceneProps) {
@@ -176,10 +179,8 @@ export const BoardScene = memo(function BoardScene({
   );
 
   const me = gameState.players.find((p) => p.id === myPlayerId);
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const isMyTurn = gameState.currentPlayerId === myPlayerId;
   const canBusSelect = isMyTurn && gameState.phase === 'WaitBus';
-  const showStepNumbers = gameState.phase === 'WaitRoll' && !currentPlayer?.inJail;
 
   const { activePlayers, playersByTile } = useMemo(() => {
     const active = gameState.players.filter((p) => !p.isBankrupt);
@@ -236,8 +237,7 @@ export const BoardScene = memo(function BoardScene({
           playerColors={playerColors}
           canBusSelect={canBusSelect}
           myPosition={me?.position}
-          activePlayerPosition={currentPlayer?.position}
-          showStepNumbers={showStepNumbers}
+          movePath={movePath}
           turnDeadlineUtc={gameState.turnDeadlineUtc}
           onSelectTile={onSelectTile}
         />

@@ -9,10 +9,10 @@ import { formatMoney, type OwnershipDto, type PlayerDto } from './types/game';
 const EMOJI_LIST = ['😂', '😡', '👏', '💸', '🔥'];
 
 const CORNER_POSITIONS = [
-  'top-1.5 left-1.5 sm:top-2.5 sm:left-2.5',
-  'top-1.5 right-1.5 sm:top-2.5 sm:right-2.5',
-  'bottom-1.5 left-1.5 sm:bottom-2.5 sm:left-2.5',
-  'bottom-1.5 right-1.5 sm:bottom-2.5 sm:right-2.5',
+  'top-1 left-1 lg:top-2.5 lg:left-2.5',
+  'top-1 right-1 lg:top-2.5 lg:right-2.5',
+  'bottom-1 left-1 lg:bottom-2.5 lg:left-2.5',
+  'bottom-1 right-1 lg:bottom-2.5 lg:right-2.5',
 ];
 
 function calcNetWorth(player: PlayerDto, ownerships: OwnershipDto[]): number {
@@ -147,7 +147,7 @@ function PlayerCornerCard({
     >
       {/* Avatar vuông gọn */}
       <div
-        className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-slate-900/90 p-0.5 shadow-lg border-2 shrink-0 overflow-hidden transition ${
+        className={`relative w-9 h-9 lg:w-12 lg:h-12 rounded-lg bg-slate-900/90 p-0.5 shadow-lg border-2 shrink-0 overflow-hidden transition ${
           isSpeaking
             ? 'ring-3 ring-emerald-400 scale-105'
             : isActive
@@ -169,12 +169,12 @@ function PlayerCornerCard({
 
       {/* Thanh thông tin mảnh gọn kiểu ZingPlay */}
       <div
-        className="w-[min(11rem,calc(50vw-4.75rem))] sm:w-52 rounded-xl bg-slate-950/85 backdrop-blur-md shadow-lg overflow-hidden border"
+        className="w-[6.75rem] lg:w-36 rounded-lg bg-slate-950/80 backdrop-blur-md shadow-lg overflow-hidden border"
         style={{ borderColor: isActive ? '#fbbf24' : `${preset.color}aa` }}
       >
         {/* Dòng tên */}
         <div
-          className="px-2 py-1 text-white text-[14px] sm:text-[15px] font-black flex items-center justify-between gap-1 leading-tight"
+          className="px-1.5 py-px text-white text-[10px] lg:text-[12px] font-black flex items-center justify-between gap-1 leading-tight"
           style={{ backgroundColor: preset.color }}
         >
           <span className="truncate">
@@ -197,14 +197,14 @@ function PlayerCornerCard({
         </div>
 
         {/* Tiền mặt & Tổng tài sản */}
-        <div className="px-2 py-1 text-[15px] sm:text-[17px] font-black leading-tight">
+        <div className="px-1.5 py-px text-[11px] lg:text-[13px] font-black leading-tight">
           <div className="flex items-center justify-between">
-            <span className="text-slate-300 text-[12px] sm:text-[13px]">Tiền mặt</span>
+            <span className="text-slate-400 text-[8px] lg:text-[10px] font-bold">Tiền mặt</span>
             <span className="text-amber-300 font-black">{formatMoney(player.moneyMillion)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-300 text-[12px] sm:text-[13px]">Tài sản</span>
-            <span className="text-sky-200 font-black text-[14px] sm:text-[16px]">{formatMoney(netWorth)}</span>
+            <span className="text-slate-400 text-[8px] lg:text-[10px] font-bold">Tài sản</span>
+            <span className="text-sky-200 font-black text-[10px] lg:text-[12px]">{formatMoney(netWorth)}</span>
           </div>
         </div>
 
@@ -239,6 +239,7 @@ export default function App() {
     voiceAnnouncerEnabled,
     autoFollowCamera,
     rollSeq,
+    movePath,
     moneyTransfers,
     voiceJoined,
     voiceMicMuted,
@@ -603,6 +604,7 @@ export default function App() {
           resetCameraCount={resetCamCount}
           autoFollowCamera={autoFollowCamera}
           rollSeq={rollSeq}
+          movePath={movePath}
           moneyTransfers={moneyTransfers}
           onSelectTile={handleSelectTile3D}
         />
@@ -658,7 +660,7 @@ export default function App() {
               setShowMenu(false);
             }}
             title="Emoji cảm xúc"
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-2 border-white flex items-center justify-center text-base cursor-pointer transition active:scale-90"
+            className="w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-2 border-white flex items-center justify-center text-base cursor-pointer transition active:scale-90"
           >
             😊
           </button>
@@ -687,22 +689,30 @@ export default function App() {
             setShowEmojiTray(false);
           }}
           title="Menu & Cài đặt"
-          className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white shadow-lg border-2 border-amber-300/70 flex items-center justify-center text-base cursor-pointer transition active:scale-90"
+          className="relative w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white shadow-lg border-2 border-amber-300/70 flex items-center justify-center text-base cursor-pointer transition active:scale-90"
         >
           ⚙️
-          {myOwnedTiles.length > 0 && (
-            <span className="absolute -top-1 -right-1 bg-emerald-500 text-white text-[9px] font-black rounded-full w-4 h-4 flex items-center justify-center border border-white">
-              {myOwnedTiles.length}
-            </span>
-          )}
         </button>
-        {/* Nút về toàn cảnh (sau khi tự chụm 2 ngón phóng to / kéo bàn cờ) */}
+        {/* Đất của tôi */}
         <button
-          onClick={() => setResetCamCount((c) => c + 1)}
-          title="Xem toàn bàn cờ"
-          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-sky-500 hover:bg-sky-400 text-white shadow-lg border-2 border-white flex items-center justify-center text-lg cursor-pointer transition active:scale-90"
+          onClick={() => { setShowAssets(true); setShowMenu(false); setShowEmojiTray(false); }}
+          title="Đất của tôi"
+          className="relative w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg border-2 border-white flex items-center justify-center text-lg cursor-pointer transition active:scale-90"
         >
-          ⤢
+          🏠
+          <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-black rounded-full min-w-4 h-4 px-0.5 flex items-center justify-center border border-white">
+            {myOwnedTiles.length}
+          </span>
+        </button>
+        {/* Toàn màn hình */}
+        <button
+          onClick={() => toggleFullscreen()}
+          title="Toàn màn hình"
+          className="w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-sky-500 hover:bg-sky-400 text-white shadow-lg border-2 border-white flex items-center justify-center cursor-pointer transition active:scale-90"
+        >
+          <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
         </button>
       </div>
 
@@ -711,13 +721,6 @@ export default function App() {
         <div
           className="fixed right-13 top-1/2 -translate-y-1/2 z-30 w-52 bg-slate-900/95 backdrop-blur-md border border-amber-400/40 rounded-2xl p-2 shadow-2xl text-xs text-white space-y-1"
         >
-          <button
-            onClick={() => { setShowAssets(true); setShowMenu(false); }}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
-          >
-            <span>🏠 Đất của tôi</span>
-            <span className="bg-emerald-500/20 text-emerald-300 px-1.5 rounded">{myOwnedTiles.length}</span>
-          </button>
           <button
             onClick={() => { setShowLog(true); setShowMenu(false); }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
@@ -760,12 +763,6 @@ export default function App() {
             <span className={voiceAnnouncerEnabled ? 'text-emerald-400' : 'text-slate-400'}>
               {voiceAnnouncerEnabled ? 'BẬT' : 'TẮT'}
             </span>
-          </button>
-          <button
-            onClick={() => { toggleFullscreen(); setShowMenu(false); }}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white/10 cursor-pointer font-bold"
-          >
-            <span>⛶ Toàn màn hình</span>
           </button>
           <div className="border-t border-white/10 my-1" />
           <button
@@ -815,23 +812,25 @@ export default function App() {
 
       {/* POPUP XEM THÔNG TIN Ô ĐẤT CÓ ẢNH BIỂU TƯỢNG ĐỊA DANH SẮC NÉT */}
       {inspectedTile && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/45 p-4" onClick={() => setInspectedTileId(null)}>
-          <div className="w-full max-w-xs bg-white text-slate-900 rounded-2xl overflow-hidden shadow-2xl border-2 border-white" onClick={(e) => e.stopPropagation()}>
-            <div className="px-3.5 py-2.5 text-white font-black text-sm flex items-center justify-between" style={{ backgroundColor: inspectedTile.color }}>
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/45 p-2 sm:p-4" onClick={() => setInspectedTileId(null)}>
+          <div className="w-full max-w-xs landscape:max-w-lg max-h-[calc(100dvh-1rem)] flex flex-col bg-white text-slate-900 rounded-2xl overflow-hidden shadow-2xl border-2 border-white" onClick={(e) => e.stopPropagation()}>
+            <div className="shrink-0 px-3.5 py-2 text-white font-black text-sm flex items-center justify-between" style={{ backgroundColor: inspectedTile.color }}>
               <span>Ô {inspectedTile.id.toString().padStart(2, '0')} · {inspectedTile.name}</span>
-              <button onClick={() => setInspectedTileId(null)} className="text-white/80 hover:text-white cursor-pointer">✕</button>
+              <button onClick={() => setInspectedTileId(null)} className="text-white/80 hover:text-white cursor-pointer text-base px-1">✕</button>
             </div>
 
+            <div className="flex flex-col landscape:flex-row min-h-0 overflow-y-auto">
+
             {inspectedTile.landmarkImage && (
-              <div className="bg-indigo-50 py-2.5 px-4 flex flex-col items-center border-b border-slate-100">
-                <img src={inspectedTile.landmarkImage} alt={inspectedTile.name} className="w-24 h-24 object-contain drop-shadow" />
+              <div className="shrink-0 bg-indigo-50 py-2 px-4 flex flex-col items-center justify-center border-b landscape:border-b-0 landscape:border-r border-slate-100 landscape:w-44">
+                <img src={inspectedTile.landmarkImage} alt={inspectedTile.name} className="w-20 h-20 landscape:w-24 landscape:h-24 object-contain drop-shadow" />
                 {inspectedTile.landmarkLabel && (
                   <span className="text-[11px] font-bold text-indigo-800 mt-0.5">{inspectedTile.landmarkLabel}</span>
                 )}
               </div>
             )}
 
-            <div className="p-3.5 space-y-1 text-xs">
+            <div className="flex-1 p-3 space-y-1 text-xs">
               {inspectedTile.buyPrice ? (
                 <>
                   <div className="flex justify-between"><span>Mua đất (tầng 1):</span><b className="text-emerald-700">{formatMoney(inspectedTile.buyPrice)}</b></div>
@@ -857,6 +856,7 @@ export default function App() {
                 <p className="text-slate-600 text-center">Ô chức năng đặc biệt trên bàn cờ 32 ô.</p>
               )}
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -864,7 +864,7 @@ export default function App() {
       {/* NGĂN KÉO TÀI SẢN CÓ THUMBNAIL BIỂU TƯỢNG ĐỊA DANH */}
       {showAssets && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowAssets(false)}>
-          <div className="w-full max-w-xs max-h-[70vh] overflow-y-auto bg-white rounded-2xl p-3.5 space-y-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-xs max-h-[calc(100dvh-1rem)] overflow-y-auto bg-white rounded-2xl p-3.5 space-y-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-black uppercase text-indigo-900">Đất của bạn ({myOwnedTiles.length})</h2>
               <button onClick={() => setShowAssets(false)} className="text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer">Đóng ✕</button>
