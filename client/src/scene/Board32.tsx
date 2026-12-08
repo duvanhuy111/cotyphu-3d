@@ -6,7 +6,7 @@ import type { OwnershipDto } from '../types/game';
 import { BOARD_SPAN, CENTER_SPAN } from './boardCoords';
 import { TileMesh } from './TileMesh';
 import { CornerLandmarks } from './CornerLandmarks';
-import { FestivalBackdrop } from './FestivalBackdrop';
+import { ChristmasBase, FestivalBackdrop } from './FestivalBackdrop';
 
 interface Board32Props {
   ownershipByTile: Record<number, OwnershipDto>;
@@ -47,14 +47,11 @@ export function Board32({
 }: Board32Props) {
   return (
     <group>
-      {/* Trang trí Noel: tuyết rơi nhẹ, cây thông, quà */}
+      {/* Trang trí Noel: quầng băng mờ dưới bàn, tuyết phủ mép, dây đèn nháy */}
       <FestivalBackdrop />
 
-      {/* Đế bàn cờ 3D màu đỏ Noel, viền vàng đồng */}
-      <mesh position={[0, -0.19, 0]} receiveShadow castShadow>
-        <boxGeometry args={[BOARD_SPAN + 0.5, 0.36, BOARD_SPAN + 0.5]} />
-        <meshStandardMaterial color="#9f1d2c" roughness={0.45} metalness={0.25} />
-      </mesh>
+      {/* Đế bàn cờ: mặt đỏ nhung, thành sọc kẹo gậy Noel */}
+      <ChristmasBase />
       <mesh position={[0, 0.0, 0]} receiveShadow>
         <boxGeometry args={[BOARD_SPAN + 0.3, 0.08, BOARD_SPAN + 0.3]} />
         <meshStandardMaterial color="#f59e0b" roughness={0.3} metalness={0.55} />

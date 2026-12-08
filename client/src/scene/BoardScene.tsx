@@ -12,6 +12,7 @@ import { WealthPile } from './WealthPile';
 import { MoneyTransferEffect, type MoneyTransferAnim } from './MoneyTransferEffect';
 import { pawnCameraTracker } from './cameraTracker';
 import { BOARD_SPAN } from './boardCoords';
+import { SnowflakeOverlay } from './SnowflakeOverlay';
 
 interface BoardSceneProps {
   gameState: GameStateDto;
@@ -272,6 +273,9 @@ export const BoardScene = memo(function BoardScene({
         {/* Camera sát tràn màn hình + Tự động bám nhân vật khi nhảy rồi mở rộng lại */}
         <SmartCameraRig resetCount={resetCameraCount} autoFollow={autoFollowCamera} />
       </Canvas>
+
+      {/* Bông tuyết 5 cánh rơi nhẹ phủ màn chơi */}
+      <SnowflakeOverlay />
     </div>
   );
 });
