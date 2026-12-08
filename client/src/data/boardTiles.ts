@@ -22,10 +22,10 @@ export interface CharacterPreset {
 }
 
 export const CHARACTER_PRESETS: CharacterPreset[] = [
-  { id: 'char_1', name: 'Streamer Việt',   image: '/characters/char_1.png', color: '#0ea5e9', borderHex: '#0284c7' },
+  { id: 'char_1', name: 'Cô Streamer',   image: '/characters/char_1.png', color: '#0ea5e9', borderHex: '#0284c7' },
   { id: 'char_2', name: 'Phượt Thủ',       image: '/characters/char_2.png', color: '#eab308', borderHex: '#ca8a04' },
   { id: 'char_3', name: 'Tiểu Thư',        image: '/characters/char_3.png', color: '#ec4899', borderHex: '#db2777' },
-  { id: 'char_4', name: 'Đại Gia Trẻ',     image: '/characters/char_4.png', color: '#22c55e', borderHex: '#16a34a' },
+  { id: 'char_4', name: 'Nữ Tỷ Phú',     image: '/characters/char_4.png', color: '#22c55e', borderHex: '#16a34a' },
 ];
 
 export function getCharacterForSlot(slotIndex: number): CharacterPreset {

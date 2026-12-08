@@ -195,19 +195,13 @@ export const BoardScene = memo(function BoardScene({
     <div
       className="w-full h-full touch-none relative"
       style={{
-        background:
-          'radial-gradient(ellipse at 50% 45%, #6d4fc2 0%, #43309a 50%, #1f1654 100%)',
+        backgroundColor: '#1a1445',
+        // Ảnh nền + lớp tối nhẹ để bàn cờ nổi rõ
+        backgroundImage: `linear-gradient(rgba(14, 10, 48, 0.38), rgba(14, 10, 48, 0.38)), url(${import.meta.env.BASE_URL}textures/bg_main.webp)`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
       }}
     >
-      {/* Nền sao đêm lấp lánh nhẹ (phong cách Đêm Lễ Hội Ảnh 2) */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-45"
-        style={{
-          backgroundImage:
-            'radial-gradient(2px 2px at 14% 22%, #fef08a, transparent), radial-gradient(2px 2px at 82% 18%, #ffffff, transparent), radial-gradient(1.5px 1.5px at 26% 78%, #fde68a, transparent), radial-gradient(2px 2px at 72% 72%, #bae6fd, transparent), radial-gradient(1.5px 1.5px at 50% 10%, #ffffff, transparent), radial-gradient(2px 2px at 90% 52%, #fed7aa, transparent)',
-        }}
-      />
-
       <Canvas
         shadows
         dpr={[1, 2]}
