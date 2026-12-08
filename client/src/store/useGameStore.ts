@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { TILE_MAP } from '../data/boardTiles';
-import { gameClient } from '../services/signalrClient';
+import { gameClient, type CharacterSwapRequest } from '../services/signalrClient';
 import { voiceService } from '../services/voiceService';
 import { soundService, type SfxKind } from '../services/soundService';
 import type { MoneyTransferAnim } from '../scene/MoneyTransferEffect';
@@ -40,6 +40,8 @@ interface GameStore {
   /** Các ô quân cờ sẽ đi qua sau lần tung xúc xắc gần nhất (đánh số 1..N) */
   movePath: number[];
   moneyTransfers: MoneyTransferAnim[];
+  /** Lời đề nghị đổi nhân vật người khác gửi tới mình (đang chờ trả lời) */
+  characterSwapRequest: CharacterSwapRequest | null;
 
   // Voice Chat state
   voiceJoined: boolean;
@@ -70,6 +72,8 @@ interface GameStore {
   toggleVoiceMic: () => Promise<void>;
   toggleVoiceDeafen: () => void;
   toggleMutePeer: (peerId: string) => void;
+  selectCharacter: (characterId: string) => Promise<void>;
+  respondCharacterSwap: (accept: boolean) => Promise<void>;
 }
 
 const SS_KEY = 'cotyphu_session_v1';
@@ -117,6 +121,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   rollSeq: 0,
   movePath: [],
   moneyTransfers: [],
+  characterSwapRequest: null,
 
   voiceJoined: false,
   voiceMicMuted: true,
@@ -438,6 +443,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ roomCode: null, playerId: null, sessionId: null, gameState: null, eventLog: [], drawnCard: null });
       showErrorToast(set, message, 5000);
     };
+    gameClient.onCharacterSwapRequested = (req) => {
+      set({ characterSwapRequest: req });
+    };
+    gameClient.onCharacterSwapResult = ({ accepted, byName }) => {
+      showErrorToast(
+        set,
+        accepted ? `🎉 ${byName} đã đồng ý đổi nhân vật với bạn!` : `${byName} không muốn đổi nhân vật.`,
+        3500
+      );
+    };
     gameClient.onReconnected = () => {
       void get().tryAutoReconnect();
     };
@@ -533,6 +548,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           : 'Mất kết nối tới server.'
       );
     }
+  },
+
+  selectCharacter: async (characterId) => {
+    await get().action('SelectCharacter', characterId);
+  },
+
+  respondCharacterSwap: async (accept) => {
+    const req = get().characterSwapRequest;
+    set({ characterSwapRequest: null });
+    if (req) await get().action('RespondCharacterSwap', req.fromPlayerId, accept);
   },
 
   updateSettings: async (rules) => {

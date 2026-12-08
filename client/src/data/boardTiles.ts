@@ -22,14 +22,22 @@ export interface CharacterPreset {
 }
 
 export const CHARACTER_PRESETS: CharacterPreset[] = [
-  { id: 'char_1', name: 'Cô Streamer',   image: '/characters/char_1.png', color: '#0ea5e9', borderHex: '#0284c7' },
-  { id: 'char_2', name: 'Phượt Thủ',       image: '/characters/char_2.png', color: '#eab308', borderHex: '#ca8a04' },
-  { id: 'char_3', name: 'Tiểu Thư',        image: '/characters/char_3.png', color: '#ec4899', borderHex: '#db2777' },
-  { id: 'char_4', name: 'Nữ Tỷ Phú',     image: '/characters/char_4.png', color: '#22c55e', borderHex: '#16a34a' },
+  { id: 'char_1', name: 'Nàng Biển Xanh', image: '/characters/char_1.webp', color: '#0ea5e9', borderHex: '#0284c7' },
+  { id: 'char_2', name: 'Tiểu Hoa',       image: '/characters/char_2.webp', color: '#eab308', borderHex: '#ca8a04' },
+  { id: 'char_3', name: 'Nữ Sinh',        image: '/characters/char_3.webp', color: '#ec4899', borderHex: '#db2777' },
+  { id: 'char_4', name: 'Tiên Nữ Mây',    image: '/characters/char_4.webp', color: '#22c55e', borderHex: '#16a34a' },
 ];
 
 export function getCharacterForSlot(slotIndex: number): CharacterPreset {
   return CHARACTER_PRESETS[slotIndex % CHARACTER_PRESETS.length];
+}
+
+/** Nhân vật người chơi đã chọn (lưu ở player.avatar = 'char_x'); nếu chưa có thì theo thứ tự ghế. */
+export function getCharacterForPlayer(
+  player: { avatar?: string } | undefined,
+  fallbackSlot: number,
+): CharacterPreset {
+  return CHARACTER_PRESETS.find((c) => c.id === player?.avatar) ?? getCharacterForSlot(fallbackSlot);
 }
 
 export const BOARD_TILES: BoardTileMeta[] = [

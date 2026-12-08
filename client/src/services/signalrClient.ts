@@ -1,6 +1,14 @@
 import * as signalR from '@microsoft/signalr';
 import type { GameEvent, GameStateDto, HouseRules, JoinRoomResponse } from '../types/game';
 
+/** Người khác xin đổi nhân vật với mình */
+export interface CharacterSwapRequest {
+  fromPlayerId: string;
+  fromName: string;
+  fromCharacter: string;
+  toCharacter: string;
+}
+
 const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:5000';
 
 class SignalRGameClient {
@@ -13,6 +21,8 @@ class SignalRGameClient {
   public onConnectionChange?: (connected: boolean) => void;
   public onReconnected?: () => void;
   public onKicked?: (message: string) => void;
+  public onCharacterSwapRequested?: (req: CharacterSwapRequest) => void;
+  public onCharacterSwapResult?: (res: { accepted: boolean; byName: string }) => void;
 
   // Voice signaling callbacks
   public onVoicePeerJoined?: (playerId: string) => void;
@@ -36,6 +46,10 @@ class SignalRGameClient {
       this.connection.on('GameEventOccurred', (events: GameEvent[]) => this.onEvents?.(events));
       this.connection.on('GameError', (msg: string) => this.onError?.(msg));
       this.connection.on('Kicked', (msg: string) => this.onKicked?.(msg));
+      this.connection.on('CharacterSwapRequested', (req: CharacterSwapRequest) => this.onCharacterSwapRequested?.(req));
+      this.connection.on('CharacterSwapResult', (res: { accepted: boolean; byName: string }) =>
+        this.onCharacterSwapResult?.(res)
+      );
       this.connection.on('EmojiReceived', (p: { playerId: string; emoji: string }) => this.onEmoji?.(p));
       this.connection.on('VoicePeerJoined', (id: string) => this.onVoicePeerJoined?.(id));
       this.connection.on('VoicePeerLeft', (id: string) => this.onVoicePeerLeft?.(id));

@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { getCharacterForSlot } from '../data/boardTiles';
+import { getCharacterForPlayer } from '../data/boardTiles';
 import type { GameStateDto, OwnershipDto } from '../types/game';
 import { Board32 } from './Board32';
 import { TokenMesh } from './TokenMesh';
@@ -175,7 +175,7 @@ export const BoardScene = memo(function BoardScene({
     [gameState.ownerships]
   );
   const playerColors: Record<string, string> = useMemo(
-    () => Object.fromEntries(gameState.players.map((p, idx) => [p.id, getCharacterForSlot(idx).color])),
+    () => Object.fromEntries(gameState.players.map((p, idx) => [p.id, getCharacterForPlayer(p, idx).color])),
     [gameState.players]
   );
 
@@ -241,7 +241,7 @@ export const BoardScene = memo(function BoardScene({
         {gameState.players.map((p, idx) => (
           <WealthPile
             key={p.id}
-            player={{ ...p, color: getCharacterForSlot(idx).color }}
+            player={{ ...p, color: getCharacterForPlayer(p, idx).color }}
             slotIndex={idx}
           />
         ))}

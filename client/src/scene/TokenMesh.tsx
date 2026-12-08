@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Billboard, Html, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
-import { getCharacterForSlot, TILE_MAP } from '../data/boardTiles';
+import { getCharacterForPlayer, TILE_MAP } from '../data/boardTiles';
 import { soundService } from '../services/soundService';
 import type { PlayerDto } from '../types/game';
 import { getPawnSlotOffset, getTileWorldPos, TILE_H } from './boardCoords';
@@ -144,7 +144,7 @@ export function TokenMesh({
   const hopEndRef = useRef(new THREE.Vector3());
   const isLongJumpRef = useRef(false);
 
-  const preset = getCharacterForSlot(playerOrderIndex);
+  const preset = getCharacterForPlayer(player, playerOrderIndex);
   const bubbleText = isActiveTurn ? getBubbleText(phase, player.position, player.inJail) : null;
 
   useEffect(() => {

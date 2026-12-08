@@ -1,6 +1,6 @@
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { CardFanModal } from './components/CardFanModal';
-import { getCharacterForSlot, TILE_MAP } from './data/boardTiles';
+import { CHARACTER_PRESETS, getCharacterForPlayer, getCharacterForSlot, TILE_MAP } from './data/boardTiles';
 import { BoardScene } from './scene/BoardScene';
 import { soundService } from './services/soundService';
 import { useGameStore } from './store/useGameStore';
@@ -136,7 +136,7 @@ function PlayerCornerCard({
   floatingEmoji?: string;
   onToggleMutePeer: () => void;
 }) {
-  const preset = getCharacterForSlot(slotIndex);
+  const preset = getCharacterForPlayer(player, slotIndex);
   const avatarRight = slotIndex === 1 || slotIndex === 3;
 
   return (
@@ -270,7 +270,12 @@ export default function App() {
     toggleVoiceMic,
     toggleVoiceDeafen,
     toggleMutePeer,
+    characterSwapRequest,
+    selectCharacter,
+    respondCharacterSwap,
   } = useGameStore();
+  /** Mình vừa gửi lời xin đổi nhân vật tới ai (để hiện "đang chờ trả lời") */
+  const [swapWaitingFor, setSwapWaitingFor] = useState<{ ownerId: string; charId: string } | null>(null);
 
   const [joinCode, setJoinCode] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -483,10 +488,123 @@ export default function App() {
             <div className="bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-2 rounded-xl">{errorToast}</div>
           )}
 
+          {/* CHỌN NHÂN VẬT: trống -> lấy luôn; của người khác -> xin đổi */}
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-bold text-slate-400 uppercase">Chọn nhân vật</p>
+            <div className="grid grid-cols-4 gap-2">
+              {CHARACTER_PRESETS.map((c) => {
+                const ownerIdx = gameState.players.findIndex((p, i) => getCharacterForPlayer(p, i).id === c.id);
+                const owner = ownerIdx >= 0 ? gameState.players[ownerIdx] : undefined;
+                const isMine = owner?.id === playerId;
+                const waiting = !!owner && swapWaitingFor?.ownerId === owner.id && swapWaitingFor.charId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => {
+                      if (isMine) return;
+                      if (!owner) {
+                        void selectCharacter(c.id);
+                        return;
+                      }
+                      if (
+                        window.confirm(
+                          `"${c.name}" đang là nhân vật của ${owner.name}.\nGửi lời đề nghị đổi nhân vật với ${owner.name}?`
+                        )
+                      ) {
+                        void selectCharacter(c.id);
+                        setSwapWaitingFor({ ownerId: owner.id, charId: c.id });
+                        window.setTimeout(() => setSwapWaitingFor(null), 12000);
+                      }
+                    }}
+                    className={`relative rounded-2xl p-1 pb-1.5 border-[3px] transition cursor-pointer text-center ${
+                      isMine ? 'scale-[1.04] shadow-lg' : 'hover:scale-[1.03] opacity-95'
+                    }`}
+                    style={{
+                      borderColor: c.color,
+                      background: isMine ? `${c.color}26` : '#f8fafc',
+                    }}
+                  >
+                    <img src={c.image} alt={c.name} className="w-full aspect-square object-cover rounded-xl" />
+                    <div className="text-[10px] sm:text-[11px] font-black mt-1 leading-tight" style={{ color: c.borderHex }}>
+                      {c.name}
+                    </div>
+                    <div className="text-[9px] sm:text-[10px] font-semibold text-slate-500 truncate leading-tight">
+                      {isMine ? '✓ Của bạn' : owner ? (waiting ? '⏳ Chờ trả lời…' : `👤 ${owner.name}`) : 'Còn trống'}
+                    </div>
+                    {isMine && (
+                      <span
+                        className="absolute -top-2 -right-2 w-6 h-6 rounded-full text-white text-xs font-black flex items-center justify-center shadow"
+                        style={{ background: c.color }}
+                      >
+                        ✓
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Có người xin đổi nhân vật với mình */}
+          {characterSwapRequest && (() => {
+            const give = CHARACTER_PRESETS.find((c) => c.id === characterSwapRequest.toCharacter);
+            const receive = CHARACTER_PRESETS.find((c) => c.id === characterSwapRequest.fromCharacter);
+            return (
+              <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+                <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border-2 border-amber-300 space-y-3 text-center">
+                  <p className="font-black text-indigo-950 text-base">🔄 Đề nghị đổi nhân vật</p>
+                  <p className="text-sm text-slate-600">
+                    <b>{characterSwapRequest.fromName}</b> muốn đổi nhân vật với bạn
+                  </p>
+                  <div className="flex items-center justify-center gap-3">
+                    {[
+                      { label: 'Bạn đưa', c: give },
+                      { label: 'Bạn nhận', c: receive },
+                    ].map(({ label, c }, i) => (
+                      <div key={label} className="flex items-center gap-3">
+                        {i === 1 && <span className="text-2xl">⇄</span>}
+                        <div className="w-24">
+                          <div className="text-[10px] font-bold text-slate-400 uppercase mb-1">{label}</div>
+                          {c && (
+                            <>
+                              <img
+                                src={c.image}
+                                alt={c.name}
+                                className="w-24 h-24 rounded-2xl border-[3px] object-cover"
+                                style={{ borderColor: c.color }}
+                              />
+                              <div className="text-[11px] font-black mt-1" style={{ color: c.borderHex }}>
+                                {c.name}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      onClick={() => void respondCharacterSwap(false)}
+                      className="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-black py-2.5 rounded-xl cursor-pointer text-sm"
+                    >
+                      Từ chối
+                    </button>
+                    <button
+                      onClick={() => void respondCharacterSwap(true)}
+                      className="flex-1 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-black py-2.5 rounded-xl cursor-pointer text-sm shadow"
+                    >
+                      Đồng ý đổi
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="space-y-1.5">
             <p className="text-[11px] font-bold text-slate-400 uppercase">Người chơi ({gameState.players.length}/4)</p>
             {gameState.players.map((p, idx) => {
-              const preset = getCharacterForSlot(idx);
+              const preset = getCharacterForPlayer(p, idx);
               const isSpeaking = Boolean(speakingMap[p.id]);
               return (
                 <div
@@ -1004,7 +1122,7 @@ export default function App() {
               <h2 className="font-black text-indigo-900 text-base leading-tight">🎲 TUNG XÚC XẮC CHỌN NGƯỜI ĐI TRƯỚC</h2>
               <p className="text-[11px] text-slate-500 mt-0.5">Ai cao điểm nhất được đi đầu tiên</p>
               <div className="mt-3 space-y-1.5">
-                {gameState.players.map((p) => {
+                {gameState.players.map((p, pIdx) => {
                   const d = dice[p.id];
                   const total = d ? d[0] + d[1] : 0;
                   const leading = !!d && total === best;
@@ -1014,7 +1132,7 @@ export default function App() {
                       className={`flex items-center justify-between rounded-xl px-3 py-1.5 border-2 ${leading ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: getCharacterForPlayer(p, pIdx).color }} />
                         <span className="font-bold text-slate-800 text-sm truncate">
                           {p.name}{p.id === playerId ? ' (Bạn)' : ''}
                         </span>

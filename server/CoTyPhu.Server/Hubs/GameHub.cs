@@ -62,6 +62,130 @@ public sealed class GameHub : Hub
             return GameActionResult.Ok();
         });
 
+    /// <summary>
+    /// Chọn nhân vật ở phòng chờ. Nhân vật còn trống -> lấy luôn.
+    /// Đang thuộc người khác -> gửi lời đề nghị đổi cho người đó xác nhận.
+    /// </summary>
+    public async Task SelectCharacter(string characterId)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return;
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null) return;
+
+        string? error = null;
+        string? targetConn = null;
+        object? request = null;
+        GameStateDto? dto = null;
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            var state = room.State;
+            var me = state.Players.FirstOrDefault(p => p.Id == map.PlayerId);
+            if (state.Phase != TurnPhase.Lobby) error = "Chỉ đổi nhân vật được ở phòng chờ.";
+            else if (me is null) error = "Bạn không còn trong phòng.";
+            else if (!RoomManager.IsCharacterId(characterId)) error = "Nhân vật không hợp lệ.";
+            else if (me.Avatar == characterId) { /* đang dùng rồi */ }
+            else
+            {
+                var owner = state.Players.FirstOrDefault(p => p.Id != me.Id && p.Avatar == characterId);
+                if (owner is null)
+                {
+                    me.Avatar = characterId;
+                    state.Version++;
+                    dto = GameStateDto.FromState(state);
+                }
+                else
+                {
+                    room.PlayerToConnection.TryGetValue(owner.Id, out targetConn);
+                    if (targetConn is null || !owner.IsConnected)
+                        error = $"{owner.Name} đang mất kết nối, chưa đổi được.";
+                    else
+                        room.PendingCharacterSwaps[$"{me.Id}|{owner.Id}"] = characterId;
+                    request = new
+                    {
+                        fromPlayerId = me.Id,
+                        fromName = me.Name,
+                        fromCharacter = me.Avatar,
+                        toCharacter = characterId
+                    };
+                }
+            }
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        if (error is not null)
+        {
+            await Clients.Caller.SendAsync("GameError", error);
+            return;
+        }
+        if (dto is not null)
+            await Clients.Group(map.RoomCode).SendAsync("GameStateUpdated", dto);
+        if (targetConn is not null && request is not null)
+            await Clients.Client(targetConn).SendAsync("CharacterSwapRequested", request);
+    }
+
+    /// <summary>Người được xin trả lời lời đề nghị đổi nhân vật.</summary>
+    public async Task RespondCharacterSwap(string fromPlayerId, bool accept)
+    {
+        var map = _rooms.GetConnection(Context.ConnectionId);
+        if (map is null) return;
+        var room = _rooms.GetRoom(map.RoomCode);
+        if (room is null) return;
+
+        string? error = null;
+        string? requesterConn = null;
+        string myName = "";
+        GameStateDto? dto = null;
+        var accepted = false;
+
+        await room.Lock.WaitAsync();
+        try
+        {
+            var state = room.State;
+            var key = $"{fromPlayerId}|{map.PlayerId}";
+            if (!room.PendingCharacterSwaps.Remove(key, out var wantedChar))
+                error = "Lời đề nghị đổi nhân vật không còn hiệu lực.";
+            else
+            {
+                var me = state.Players.FirstOrDefault(p => p.Id == map.PlayerId);
+                var requester = state.Players.FirstOrDefault(p => p.Id == fromPlayerId);
+                myName = me?.Name ?? "";
+                room.PlayerToConnection.TryGetValue(fromPlayerId, out requesterConn);
+
+                if (state.Phase != TurnPhase.Lobby || me is null || requester is null)
+                    error = "Không đổi được nữa (phòng đã bắt đầu hoặc người chơi đã rời).";
+                else if (me.Avatar != wantedChar)
+                    error = "Bạn đã đổi sang nhân vật khác rồi.";
+                else if (accept)
+                {
+                    (me.Avatar, requester.Avatar) = (requester.Avatar, me.Avatar);
+                    state.Version++;
+                    dto = GameStateDto.FromState(state);
+                    accepted = true;
+                }
+            }
+        }
+        finally
+        {
+            room.Lock.Release();
+        }
+
+        if (error is not null)
+        {
+            await Clients.Caller.SendAsync("GameError", error);
+            return;
+        }
+        if (dto is not null)
+            await Clients.Group(map.RoomCode).SendAsync("GameStateUpdated", dto);
+        if (requesterConn is not null)
+            await Clients.Client(requesterConn).SendAsync("CharacterSwapResult", new { accepted, byName = myName });
+    }
+
     public Task UpdateSettings(HouseRules rules) =>
         ExecuteInRoomAsync((state, playerId) =>
         {

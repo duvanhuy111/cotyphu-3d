@@ -14,6 +14,8 @@ public sealed class RoomSession
     public Dictionary<string, DateTime> DisconnectedAtUtc { get; } = new(); // playerId -> thời điểm mất kết nối
     public DateTime LastAutoActionUtc { get; set; } = DateTime.MinValue; // nhịp máy tự chơi thay người offline
     public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Lời đề nghị đổi nhân vật đang chờ: "fromId|toId" -> mã nhân vật được xin.</summary>
+    public Dictionary<string, string> PendingCharacterSwaps { get; } = new();
 }
 
 public sealed record ConnectionMapping(string RoomCode, string PlayerId);
@@ -22,6 +24,19 @@ public sealed class RoomManager
 {
     private static readonly string[] DefaultColors = ["#E74C3C", "#3498DB", "#2ECC71", "#F1C40F"];
     private static readonly string[] DefaultTokens = ["vespa", "xichlo", "trau", "nonla"];
+
+    /// <summary>4 nhân vật chọn được (khớp CHARACTER_PRESETS phía client).</summary>
+    public static readonly string[] CharacterIds = ["char_1", "char_2", "char_3", "char_4"];
+
+    public static bool IsCharacterId(string? id) => id is not null && CharacterIds.Contains(id);
+
+    /// <summary>Nhân vật mong muốn nếu còn trống, không thì nhân vật trống đầu tiên.</summary>
+    public static string PickFreeCharacter(GameRoomState state, string? preferred)
+    {
+        var used = state.Players.Select(p => p.Avatar).ToHashSet();
+        if (IsCharacterId(preferred) && !used.Contains(preferred!)) return preferred!;
+        return CharacterIds.FirstOrDefault(c => !used.Contains(c)) ?? CharacterIds[state.Players.Count % CharacterIds.Length];
+    }
 
     private readonly ConcurrentDictionary<string, RoomSession> _rooms = new();
     private readonly ConcurrentDictionary<string, ConnectionMapping> _connections = new();
@@ -48,7 +63,7 @@ public sealed class RoomManager
         {
             Id = playerId,
             Name = string.IsNullOrWhiteSpace(playerName) ? "Chủ phòng" : playerName.Trim(),
-            Avatar = string.IsNullOrWhiteSpace(avatar) ? "avatar1" : avatar,
+            Avatar = IsCharacterId(avatar) ? avatar : CharacterIds[0],
             Token = DefaultTokens[0],
             Color = DefaultColors[0],
             IsReady = true,
@@ -121,7 +136,7 @@ public sealed class RoomManager
             {
                 Id = playerId,
                 Name = string.IsNullOrWhiteSpace(playerName) ? $"Bạn {slot + 1}" : playerName.Trim(),
-                Avatar = string.IsNullOrWhiteSpace(avatar) ? $"avatar{slot + 1}" : avatar,
+                Avatar = PickFreeCharacter(room.State, avatar),
                 Token = DefaultTokens[slot % DefaultTokens.Length],
                 Color = DefaultColors[slot % DefaultColors.Length],
                 IsReady = false,
