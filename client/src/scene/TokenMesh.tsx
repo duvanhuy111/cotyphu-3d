@@ -97,17 +97,48 @@ function ChibiSprite({ imageUrl, color }: { imageUrl: string; color: string }) {
     () => makeStickerTexture(tex.image as HTMLImageElement, color),
     [tex, color]
   );
+  // Lớp "thân mica" cùng hình dáng sticker, tô màu đậm của nhân vật -> tạo độ dày 3D
+  const edge = useMemo(() => makeSilhouetteTexture(sticker.image as HTMLCanvasElement, color), [sticker, color]);
   useEffect(() => () => sticker.dispose(), [sticker]);
+  useEffect(() => () => edge.dispose(), [edge]);
 
   const SIZE = 1.9;
+  // Mép dưới sticker (viền) nằm cách đáy ảnh ~6px/512 -> đặt sao cho đứng ngay trên mặt đế (y = 0.13)
+  const centerY = 0.13 + SIZE / 2 - (6 / 512) * SIZE;
+  const LAYERS = 7;
+  const DEPTH = 0.013;
   return (
-    <Billboard position={[0, SIZE * 0.42, 0]} lockX lockZ>
-      <mesh>
+    <Billboard position={[0, centerY, 0]} lockX lockZ>
+      {/* Độ dày tấm standee: nhiều lớp xếp lùi về sau */}
+      {Array.from({ length: LAYERS }).map((_, i) => (
+        <mesh key={i} position={[0, 0, -(i + 1) * DEPTH]} renderOrder={1}>
+          <planeGeometry args={[SIZE, SIZE]} />
+          <meshBasicMaterial map={edge} transparent alphaTest={0.3} toneMapped={false} />
+        </mesh>
+      ))}
+      {/* Mặt trước có hình nhân vật */}
+      <mesh renderOrder={2}>
         <planeGeometry args={[SIZE, SIZE]} />
         <meshBasicMaterial map={sticker} transparent alphaTest={0.05} toneMapped={false} />
       </mesh>
     </Billboard>
   );
+}
+
+/** Hình bóng (silhouette) của sticker, tô màu nhân vật đậm hơn — dùng làm cạnh dày */
+function makeSilhouetteTexture(src: HTMLCanvasElement, color: string) {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext('2d')!;
+  g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  const base = new THREE.Color(color).multiplyScalar(0.72);
+  g.fillStyle = `#${base.getHexString()}`;
+  g.fillRect(0, 0, c.width, c.height);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Đế quân cờ 3D bóng loáng màu người chơi + viền vàng */
@@ -118,8 +149,9 @@ function PawnBase({ color, active }: { color: string; active: boolean }) {
         <cylinderGeometry args={[0.36, 0.42, 0.12, 28]} />
         <meshStandardMaterial color={color} roughness={0.25} metalness={0.35} emissive={color} emissiveIntensity={active ? 0.35 : 0.1} />
       </mesh>
-      <mesh position={[0, 0.125, 0]}>
-        <torusGeometry args={[0.36, 0.03, 10, 32]} />
+      {/* Gờ vàng thấp dưới chân đế (không vòng lên trên để khỏi đè lên chân nhân vật) */}
+      <mesh position={[0, 0.02, 0]}>
+        <cylinderGeometry args={[0.45, 0.47, 0.04, 32]} />
         <meshStandardMaterial color="#fcd34d" metalness={0.8} roughness={0.2} />
       </mesh>
     </group>
@@ -172,7 +204,7 @@ export function TokenMesh({
     // Xoay viên kim cương chỉ lượt trên đầu nhân vật (kiểu Ảnh 2 ZingPlay!)
     if (diamondRef.current) {
       diamondRef.current.rotation.y = clock.getElapsedTime() * 2.8;
-      diamondRef.current.position.y = 2.0 + Math.sin(clock.getElapsedTime() * 4.5) * 0.08;
+      diamondRef.current.position.y = 2.32 + Math.sin(clock.getElapsedTime() * 4.5) * 0.08;
     }
 
     const [ox, oz] = getPawnSlotOffset(slotIndex, totalOnTile, player.position);
@@ -244,7 +276,7 @@ export function TokenMesh({
 
       {/* Kim cương 3D xoay trên đỉnh đầu người đang tới lượt (y hệt Ảnh 2 ZingPlay!) */}
       {isActiveTurn && (
-        <mesh ref={diamondRef} position={[0, 1.88, 0]} castShadow>
+        <mesh ref={diamondRef} position={[0, 2.32, 0]} castShadow>
           <octahedronGeometry args={[0.2, 0]} />
           <meshStandardMaterial
             color="#38bdf8"
@@ -273,7 +305,7 @@ export function TokenMesh({
 
       {/* Bong bóng thoại nhỏ gọn không che các ô khác */}
       {bubbleText && (
-        <Html position={[0, 2.25, 0]} center style={{ pointerEvents: 'none' }}>
+        <Html position={[0, 2.62, 0]} center style={{ pointerEvents: 'none' }}>
           <div className="relative bg-white/95 text-slate-900 px-2 py-0.5 rounded-xl shadow-lg border border-sky-200 text-[11px] font-black whitespace-nowrap">
             {bubbleText}
             <div className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-2 h-2 bg-white border-r border-b border-sky-200 rotate-45" />
