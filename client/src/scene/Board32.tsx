@@ -47,13 +47,13 @@ export function Board32({
 }: Board32Props) {
   return (
     <group>
-      {/* Mây bồng bềnh & Đèn trời Hội An bao quanh bàn cờ */}
+      {/* Trang trí Noel: tuyết rơi nhẹ, cây thông, quà */}
       <FestivalBackdrop />
 
-      {/* Đế bàn cờ 3D dày dặn bo viền vàng đồng sang trọng trên nền đêm lễ hội */}
+      {/* Đế bàn cờ 3D màu đỏ Noel, viền vàng đồng */}
       <mesh position={[0, -0.19, 0]} receiveShadow castShadow>
         <boxGeometry args={[BOARD_SPAN + 0.5, 0.36, BOARD_SPAN + 0.5]} />
-        <meshStandardMaterial color="#312e81" roughness={0.4} metalness={0.25} />
+        <meshStandardMaterial color="#9f1d2c" roughness={0.45} metalness={0.25} />
       </mesh>
       <mesh position={[0, 0.0, 0]} receiveShadow>
         <boxGeometry args={[BOARD_SPAN + 0.3, 0.08, BOARD_SPAN + 0.3]} />

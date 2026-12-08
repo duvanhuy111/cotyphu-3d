@@ -1,82 +1,144 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { BOARD_SPAN } from './boardCoords';
 
-/**
- * Mây bồng bềnh dưới gầm bàn cờ + Đèn trời Hội An bay lơ lửng (phong cách Đêm Lễ Hội Ảnh 2).
- */
-export function FestivalBackdrop() {
-  const lanternsRef = useRef<THREE.Group>(null);
+const SNOW_COUNT = 110; // thưa, không làm rối mắt
+const SNOW_X = 26;
+const SNOW_Z = 26;
+const SNOW_TOP = 14;
+const SNOW_BOTTOM = -6;
 
-  const clouds = useMemo(() => {
-    const list: { pos: [number, number, number]; scale: number }[] = [];
-    // Vòng mây mềm ôm dưới 4 cạnh bàn cờ
-    for (let i = 0; i < 20; i++) {
-      const angle = (i / 20) * Math.PI * 2;
-      const radius = 8.4 + (i % 3) * 0.9;
-      list.push({
-        pos: [Math.cos(angle) * radius, -1.35 - (i % 2) * 0.35, Math.sin(angle) * radius],
-        scale: 1.45 + (i % 4) * 0.38,
-      });
-    }
-    return list;
-  }, []);
+/** Tuyết rơi nhẹ (các quả cầu nhỏ trắng) */
+function Snowfall() {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const flakes = useMemo(
+    () =>
+      Array.from({ length: SNOW_COUNT }).map(() => ({
+        x: (Math.random() - 0.5) * SNOW_X * 2,
+        y: SNOW_BOTTOM + Math.random() * (SNOW_TOP - SNOW_BOTTOM),
+        z: (Math.random() - 0.5) * SNOW_Z * 2,
+        speed: 0.5 + Math.random() * 0.6,
+        phase: Math.random() * Math.PI * 2,
+        r: 0.07 + Math.random() * 0.07,
+      })),
+    [],
+  );
 
-  const lanterns = useMemo(() => {
-    return Array.from({ length: 14 }).map((_, i) => {
-      const angle = (i / 14) * Math.PI * 2 + 0.25;
-      const radius = 9.2 + (i % 4) * 1.4;
-      return {
-        x: Math.cos(angle) * radius,
-        z: Math.sin(angle) * radius,
-        baseY: -0.6 + (i % 5) * 1.15,
-        speed: 0.35 + (i % 3) * 0.14,
-        phase: i * 1.3,
-      };
-    });
-  }, []);
-
-  useFrame(({ clock }) => {
-    if (!lanternsRef.current) return;
+  useFrame(({ clock }, dt) => {
+    const mesh = ref.current;
+    if (!mesh) return;
     const t = clock.getElapsedTime();
-    lanternsRef.current.children.forEach((child, i) => {
-      const l = lanterns[i];
-      if (!l) return;
-      child.position.y = l.baseY + Math.sin(t * l.speed + l.phase) * 0.75;
-      child.position.x = l.x + Math.cos(t * 0.4 + l.phase) * 0.25;
+    const d = Math.min(dt, 0.05);
+    flakes.forEach((f, i) => {
+      f.y -= f.speed * d;
+      if (f.y < SNOW_BOTTOM) f.y = SNOW_TOP;
+      dummy.position.set(f.x + Math.sin(t * 0.5 + f.phase) * 0.6, f.y, f.z);
+      dummy.scale.setScalar(f.r);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     });
+    mesh.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <group>
-      {/* Vòng mây tím-xanh bồng bềnh dưới bàn cờ */}
-      {clouds.map((c, idx) => (
-        <mesh key={idx} position={c.pos} scale={[c.scale * 1.25, c.scale * 0.55, c.scale]}>
-          <sphereGeometry args={[1, 12, 10]} />
-          <meshStandardMaterial color="#6d59a8" emissive="#3b2874" emissiveIntensity={0.35} roughness={0.95} transparent opacity={0.72} />
+    <instancedMesh ref={ref} args={[undefined, undefined, SNOW_COUNT]} frustumCulled={false}>
+      <sphereGeometry args={[1, 6, 6]} />
+      <meshBasicMaterial color="#ffffff" transparent opacity={0.9} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
+/** Cây thông Noel nhỏ phủ tuyết + đèn */
+function XmasTree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+  return (
+    <group position={position} scale={scale}>
+      <mesh position={[0, 0.25, 0]}>
+        <cylinderGeometry args={[0.14, 0.18, 0.5, 8]} />
+        <meshStandardMaterial color="#5b3a1e" roughness={0.9} />
+      </mesh>
+      {[0, 1, 2].map((i) => (
+        <group key={i} position={[0, 0.75 + i * 0.62, 0]}>
+          <mesh>
+            <coneGeometry args={[0.95 - i * 0.24, 0.95, 10]} />
+            <meshStandardMaterial color="#15803d" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.2, 0]}>
+            <coneGeometry args={[0.6 - i * 0.16, 0.5, 10]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.9} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 2.75, 0]}>
+        <sphereGeometry args={[0.13, 10, 10]} />
+        <meshBasicMaterial color="#fde047" />
+      </mesh>
+      {[
+        [0.45, 0.9, 0.3, '#ef4444'],
+        [-0.4, 1.4, 0.25, '#facc15'],
+        [0.15, 1.95, 0.35, '#38bdf8'],
+        [-0.2, 0.8, -0.5, '#f472b6'],
+      ].map(([x, y, z, c], i) => (
+        <mesh key={i} position={[x as number, y as number, z as number]}>
+          <sphereGeometry args={[0.08, 8, 8]} />
+          <meshBasicMaterial color={c as string} />
         </mesh>
       ))}
+    </group>
+  );
+}
 
-      {/* Đèn trời Hội An cam vàng phát sáng trôi nhẹ xung quanh */}
-      <group ref={lanternsRef}>
-        {lanterns.map((l, idx) => (
-          <group key={idx} position={[l.x, l.baseY, l.z]}>
-            <mesh>
-              <cylinderGeometry args={[0.18, 0.13, 0.32, 8]} />
-              <meshStandardMaterial
-                color="#fb923c"
-                emissive="#f97316"
-                emissiveIntensity={1.6}
-                roughness={0.3}
-              />
-            </mesh>
-            <mesh position={[0, -0.14, 0]}>
-              <sphereGeometry args={[0.07, 8, 8]} />
-              <meshBasicMaterial color="#fef08a" />
-            </mesh>
-          </group>
-        ))}
-      </group>
+/** Hộp quà */
+function Gift({
+  position,
+  color,
+  ribbon,
+  size = 0.6,
+  rotY = 0,
+}: {
+  position: [number, number, number];
+  color: string;
+  ribbon: string;
+  size?: number;
+  rotY?: number;
+}) {
+  return (
+    <group position={position} rotation={[0, rotY, 0]}>
+      <mesh position={[0, size / 2, 0]}>
+        <boxGeometry args={[size, size, size]} />
+        <meshStandardMaterial color={color} roughness={0.6} />
+      </mesh>
+      <mesh position={[0, size / 2, 0]}>
+        <boxGeometry args={[size * 1.02, size * 1.02, size * 0.18]} />
+        <meshStandardMaterial color={ribbon} roughness={0.5} />
+      </mesh>
+      <mesh position={[0, size / 2, 0]}>
+        <boxGeometry args={[size * 0.18, size * 1.02, size * 1.02]} />
+        <meshStandardMaterial color={ribbon} roughness={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Trang trí Noel quanh bàn cờ: tuyết rơi nhẹ, cây thông và quà ở 4 góc ngoài bàn.
+ */
+export function FestivalBackdrop() {
+  const edge = BOARD_SPAN / 2 + 1.5;
+  return (
+    <group>
+      <Snowfall />
+
+      <XmasTree position={[-edge, -0.35, -edge]} scale={1.1} />
+      <XmasTree position={[edge, -0.35, -edge]} scale={0.9} />
+      <XmasTree position={[-edge, -0.35, edge]} scale={0.9} />
+      <XmasTree position={[edge, -0.35, edge]} scale={1.1} />
+
+      <Gift position={[-edge + 1.1, -0.35, -edge + 0.4]} color="#dc2626" ribbon="#fde047" size={0.6} rotY={0.4} />
+      <Gift position={[edge - 1.0, -0.35, -edge + 0.5]} color="#2563eb" ribbon="#f8fafc" size={0.5} rotY={-0.3} />
+      <Gift position={[-edge + 1.0, -0.35, edge - 0.5]} color="#16a34a" ribbon="#fecaca" size={0.55} rotY={0.2} />
+      <Gift position={[edge - 1.1, -0.35, edge - 0.4]} color="#c026d3" ribbon="#fde047" size={0.6} rotY={-0.5} />
     </group>
   );
 }
