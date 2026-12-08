@@ -239,7 +239,7 @@ export function TokenMesh({
 
       {/* Nhân vật Chibi 3D Glossy dựng đứng quay mặt về camera */}
       <Suspense fallback={null}>
-        <ChibiSprite imageUrl={preset.image} color={preset.color} />
+        <ChibiSprite imageUrl={preset.token} color={preset.color} />
       </Suspense>
 
       {/* Kim cương 3D xoay trên đỉnh đầu người đang tới lượt (y hệt Ảnh 2 ZingPlay!) */}

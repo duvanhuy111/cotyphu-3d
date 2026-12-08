@@ -16,16 +16,19 @@ export interface BoardTileMeta {
 export interface CharacterPreset {
   id: string;
   name: string;
+  /** Thẻ nhân vật (có nền tranh) cho phòng chờ & khung góc */
   image: string;
+  /** Nhân vật đã tách nền, làm quân cờ đứng trên bàn */
+  token: string;
   color: string;
   borderHex: string;
 }
 
 export const CHARACTER_PRESETS: CharacterPreset[] = [
-  { id: 'char_1', name: 'Nàng Biển Xanh', image: '/characters/char_1.webp', color: '#0ea5e9', borderHex: '#0284c7' },
-  { id: 'char_2', name: 'Tiểu Hoa',       image: '/characters/char_2.webp', color: '#eab308', borderHex: '#ca8a04' },
-  { id: 'char_3', name: 'Nữ Sinh',        image: '/characters/char_3.webp', color: '#ec4899', borderHex: '#db2777' },
-  { id: 'char_4', name: 'Tiên Nữ Mây',    image: '/characters/char_4.webp', color: '#22c55e', borderHex: '#16a34a' },
+  { id: 'char_1', name: 'Annette', image: '/characters/char_1.webp', token: '/characters/token_1.webp', color: '#0ea5e9', borderHex: '#0284c7' },
+  { id: 'char_2', name: 'Helen',   image: '/characters/char_2.webp', token: '/characters/token_2.webp', color: '#eab308', borderHex: '#ca8a04' },
+  { id: 'char_3', name: 'Verra',   image: '/characters/char_3.webp', token: '/characters/token_3.webp', color: '#ec4899', borderHex: '#db2777' },
+  { id: 'char_4', name: 'Natalya', image: '/characters/char_4.webp', token: '/characters/token_4.webp', color: '#22c55e', borderHex: '#16a34a' },
 ];
 
 export function getCharacterForSlot(slotIndex: number): CharacterPreset {
