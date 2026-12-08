@@ -196,16 +196,261 @@ function FairyLights() {
   );
 }
 
+/** Bộ sinh số ngẫu nhiên cố định (trang trí giống nhau mỗi lần vào) */
+function seeded(seed: number) {
+  let s = seed;
+  return () => (s = (s * 9301 + 49297) % 233280) / 233280;
+}
+
+/** Điểm trên chu vi mép bàn: side 0..3, u chạy dọc cạnh */
+function rimPoint(side: number, u: number, h: number): [number, number] {
+  return side === 0 ? [u, h] : side === 1 ? [u, -h] : side === 2 ? [h, u] : [-h, u];
+}
+
+const GREENS = ['#14532d', '#166534', '#15803d', '#1a6b3c'];
+const ORNAMENTS = ['#dc2626', '#f5b301', '#dc2626', '#e5e7eb', '#f5b301'];
+
+/** Vòng lá thông phủ tuyết ôm quanh mép bàn + quả châu nhỏ đính trên vòng lá */
+function PineGarland() {
+  const leafRef = useRef<THREE.InstancedMesh>(null);
+  const ballRef = useRef<THREE.InstancedMesh>(null);
+
+  const { leaves, balls } = useMemo(() => {
+    const rnd = seeded(42);
+    const h = BASE / 2 + 0.02;
+    const span = BASE;
+    const leaves: { p: [number, number, number]; r: [number, number, number]; s: number; c: THREE.Color }[] = [];
+    const balls: { p: [number, number, number]; s: number; c: THREE.Color }[] = [];
+    for (let side = 0; side < 4; side++) {
+      const n = 80;
+      for (let i = 0; i <= n; i++) {
+        const u = -span / 2 + (i / n) * span;
+        for (let row = 0; row < 2; row++) {
+          const [x, z] = rimPoint(side, u + (rnd() - 0.5) * 0.12, h + (rnd() - 0.5) * 0.12);
+          leaves.push({
+            p: [x, -0.02 + row * 0.07 + (rnd() - 0.5) * 0.05, z],
+            r: [rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI],
+            s: 0.1 + rnd() * 0.06,
+            c: new THREE.Color(GREENS[Math.floor(rnd() * GREENS.length)]),
+          });
+        }
+        if (i % 4 === 2) {
+          const out = h + 0.12;
+          const [x, z] = rimPoint(side, u, out);
+          balls.push({
+            p: [x, -0.04 + (rnd() - 0.5) * 0.06, z],
+            s: 0.055 + rnd() * 0.03,
+            c: new THREE.Color(ORNAMENTS[Math.floor(rnd() * ORNAMENTS.length)]),
+          });
+        }
+      }
+    }
+    return { leaves, balls };
+  }, []);
+
+  useLayoutEffect(() => {
+    const o = new THREE.Object3D();
+    const lm = leafRef.current;
+    if (lm) {
+      leaves.forEach((l, i) => {
+        o.position.set(...l.p);
+        o.rotation.set(...l.r);
+        o.scale.setScalar(l.s);
+        o.updateMatrix();
+        lm.setMatrixAt(i, o.matrix);
+        lm.setColorAt(i, l.c);
+      });
+      lm.instanceMatrix.needsUpdate = true;
+      if (lm.instanceColor) lm.instanceColor.needsUpdate = true;
+      (lm.material as THREE.Material).needsUpdate = true;
+    }
+    const bm = ballRef.current;
+    if (bm) {
+      o.rotation.set(0, 0, 0);
+      balls.forEach((b, i) => {
+        o.position.set(...b.p);
+        o.scale.setScalar(b.s);
+        o.updateMatrix();
+        bm.setMatrixAt(i, o.matrix);
+        bm.setColorAt(i, b.c);
+      });
+      bm.instanceMatrix.needsUpdate = true;
+      if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
+      (bm.material as THREE.Material).needsUpdate = true;
+    }
+  }, [leaves, balls]);
+
+  return (
+    <group>
+      <instancedMesh ref={leafRef} args={[undefined, undefined, leaves.length]}>
+        <icosahedronGeometry args={[1, 0]} />
+        <meshStandardMaterial flatShading roughness={0.8} />
+      </instancedMesh>
+      <instancedMesh ref={ballRef} args={[undefined, undefined, balls.length]}>
+        <sphereGeometry args={[1, 12, 10]} />
+        <meshStandardMaterial roughness={0.22} metalness={0.35} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+/** Nơ nhung đỏ lớn ở góc bàn */
+function Bow({ x, z }: { x: number; z: number }) {
+  const angle = Math.atan2(x, z); // quay mặt nơ ra ngoài theo đường chéo
+  const red = <meshStandardMaterial color="#c1121f" roughness={0.45} />;
+  return (
+    <group position={[x, 0.02, z]} rotation={[0, angle, 0]}>
+      {/* 2 quai nơ */}
+      <mesh position={[-0.27, 0.12, 0]} rotation={[0, 0, 0.45]} scale={[1, 0.62, 0.7]}>
+        <torusGeometry args={[0.24, 0.085, 10, 20]} />
+        {red}
+      </mesh>
+      <mesh position={[0.27, 0.12, 0]} rotation={[0, 0, -0.45]} scale={[1, 0.62, 0.7]}>
+        <torusGeometry args={[0.24, 0.085, 10, 20]} />
+        {red}
+      </mesh>
+      {/* nút nơ */}
+      <mesh position={[0, 0.1, 0.02]} scale={[1, 0.85, 0.8]}>
+        <sphereGeometry args={[0.12, 14, 12]} />
+        <meshStandardMaterial color="#9b0d18" roughness={0.45} />
+      </mesh>
+      {/* 2 dải nơ rủ xuống thành bàn */}
+      <mesh position={[-0.13, -0.16, 0.06]} rotation={[0.15, 0, 0.32]}>
+        <boxGeometry args={[0.13, 0.46, 0.035]} />
+        {red}
+      </mesh>
+      <mesh position={[0.13, -0.16, 0.06]} rotation={[0.15, 0, -0.32]}>
+        <boxGeometry args={[0.13, 0.46, 0.035]} />
+        {red}
+      </mesh>
+      {/* chuông vàng nhỏ */}
+      <mesh position={[0, -0.02, 0.12]}>
+        <sphereGeometry args={[0.065, 12, 10]} />
+        <meshStandardMaterial color="#f5b301" metalness={0.6} roughness={0.25} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Quả châu lớn treo lủng lẳng dưới 2 cạnh trước của bàn cờ */
+const HANGING: { side: 0 | 2; u: number; len: number; r: number; color: string }[] = [
+  { side: 0, u: -5.2, len: 0.55, r: 0.34, color: '#dc2626' },
+  { side: 0, u: -2.4, len: 0.9, r: 0.42, color: '#f5b301' },
+  { side: 0, u: 0.8, len: 0.6, r: 0.3, color: '#2563eb' },
+  { side: 0, u: 4.0, len: 1.0, r: 0.38, color: '#dc2626' },
+  { side: 2, u: -5.2, len: 0.85, r: 0.38, color: '#16a34a' },
+  { side: 2, u: -2.0, len: 0.5, r: 0.3, color: '#dc2626' },
+  { side: 2, u: 1.2, len: 1.0, r: 0.42, color: '#e5e7eb' },
+  { side: 2, u: 4.4, len: 0.6, r: 0.34, color: '#f5b301' },
+];
+
+function HangingOrnaments() {
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    refs.current.forEach((g, i) => {
+      if (!g) return;
+      const sw = Math.sin(t * (0.9 + (i % 3) * 0.2) + i * 1.7) * 0.07;
+      // đung đưa vuông góc với cạnh bàn
+      if (HANGING[i].side === 0) g.rotation.x = sw;
+      else g.rotation.z = sw;
+    });
+  });
+
+  const h = BASE / 2 - 0.25;
+  return (
+    <group>
+      {HANGING.map((o, i) => {
+        const [x, z] = rimPoint(o.side, o.u, h);
+        return (
+          <group key={i} position={[x, -0.37, z]} ref={(el) => (refs.current[i] = el)}>
+            {/* dây treo */}
+            <mesh position={[0, -o.len / 2, 0]}>
+              <cylinderGeometry args={[0.012, 0.012, o.len, 4]} />
+              <meshBasicMaterial color="#f5d27a" />
+            </mesh>
+            {/* nắp vàng */}
+            <mesh position={[0, -o.len - 0.04, 0]}>
+              <cylinderGeometry args={[0.075, 0.09, 0.1, 10]} />
+              <meshStandardMaterial color="#f5b301" metalness={0.7} roughness={0.25} />
+            </mesh>
+            {/* quả châu bóng */}
+            <mesh position={[0, -o.len - 0.07 - o.r, 0]}>
+              <sphereGeometry args={[o.r, 24, 18]} />
+              <meshPhysicalMaterial color={o.color} roughness={0.15} metalness={0.25} clearcoat={1} clearcoatRoughness={0.1} />
+            </mesh>
+            {/* vệt sáng trên quả châu */}
+            <mesh position={[o.r * 0.38, -o.len - 0.07 - o.r * 0.62, o.r * 0.6]}>
+              <sphereGeometry args={[o.r * 0.16, 10, 8]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.75} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Ánh sao vàng lấp lánh bay lơ lửng quanh bàn cờ */
+function GoldenGlints() {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const glints = useMemo(() => {
+    const rnd = seeded(99);
+    return Array.from({ length: 36 }).map(() => {
+      const a = rnd() * Math.PI * 2;
+      const r = 8.2 + rnd() * 3.2;
+      return {
+        x: Math.cos(a) * r,
+        z: Math.sin(a) * r,
+        y: 0.2 + rnd() * 3.2,
+        s: 0.05 + rnd() * 0.06,
+        phase: rnd() * Math.PI * 2,
+        speed: 1 + rnd() * 1.6,
+      };
+    });
+  }, []);
+  const o = useMemo(() => new THREE.Object3D(), []);
+  useFrame(({ clock }) => {
+    const m = ref.current;
+    if (!m) return;
+    const t = clock.getElapsedTime();
+    glints.forEach((g, i) => {
+      const pulse = Math.max(0, Math.sin(t * g.speed + g.phase));
+      o.position.set(g.x, g.y + Math.sin(t * 0.4 + g.phase) * 0.25, g.z);
+      o.rotation.set(0, t * 0.8 + g.phase, Math.PI / 4);
+      o.scale.set(g.s * pulse, g.s * 2.2 * pulse, g.s * pulse);
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, glints.length]} frustumCulled={false}>
+      <octahedronGeometry args={[1, 0]} />
+      <meshBasicMaterial color="#ffe08a" toneMapped={false} />
+    </instancedMesh>
+  );
+}
+
 /**
- * Trang trí Noel quanh bàn cờ: quầng sáng băng mờ dưới bàn, tuyết phủ mép, dây đèn nháy.
+ * Trang trí Noel quanh bàn cờ: quầng sáng băng mờ dưới bàn, tuyết phủ mép, vòng lá thông,
+ * nơ đỏ 4 góc, dây đèn nháy, quả châu treo và ánh sao lấp lánh.
  * (Bông tuyết 5 cánh rơi được vẽ ở lớp 2D phía trên — xem SnowflakeOverlay.)
  */
 export function FestivalBackdrop() {
+  const c = BASE / 2 + 0.05;
   return (
     <group>
       <FrostHalo />
+      <PineGarland />
       <SnowRim />
       <FairyLights />
+      <Bow x={c} z={c} />
+      <Bow x={-c} z={c} />
+      <Bow x={c} z={-c} />
+      <Bow x={-c} z={-c} />
+      <HangingOrnaments />
+      <GoldenGlints />
     </group>
   );
 }
